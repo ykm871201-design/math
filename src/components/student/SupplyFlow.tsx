@@ -5,6 +5,8 @@ import { Gift } from "lucide-react";
 import { AnswerInput } from "@/components/game/Calc";
 import { PotionCard } from "@/components/game/PotionCard";
 import { Modal, toast } from "@/components/ui/kit";
+import { convertAnswerFormat, convertMeasure } from "@/lib/game/questions";
+import { josa, MEASURE_LABEL, measureOf, UNITS, unitFact } from "@/lib/game/volume";
 import { play } from "@/lib/sound";
 import type { StudentView } from "@/lib/types";
 import type { Act } from "./StudentGame";
@@ -20,6 +22,7 @@ const REASON: Record<string, string> = {
 export function SupplyFlow({ v, act, open, onClose }: { v: StudentView; act: Act; open: boolean; onClose: () => void }) {
   const s = v.state!;
   const offer = s.offer;
+  const unit = s.target_unit ?? (s.question ? measureOf(s.question.a_format) : "volume");
   const [pick, setPick] = useState<string | null>(null);
   const [give, setGive] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,13 +76,13 @@ export function SupplyFlow({ v, act, open, onClose }: { v: StudentView; act: Act
         <div className="flex flex-col items-center gap-3 text-center">
           <p className="rounded-2xl bg-white/80 px-4 py-3 font-display text-2xl">{offer.question_text}</p>
           <AnswerInput
-            format={offer.question_type === "to_ml" ? "ml" : "lml"}
+            format={convertAnswerFormat(offer.question_type)}
             onSubmit={async (total) => {
               const r = await act<{ correct: boolean }>("answer_supply", { p_offer_id: offer.id, p_answer: total });
               if (r?.correct) play("correct");
               else if (r) {
                 play("wrong");
-                toast("다시 생각해 봐요. 1 L = 1000 mL예요!", "bad");
+                toast(`다시 생각해 봐요. ${unitFact(convertMeasure(offer.question_type))}예요!`, "bad");
               }
             }}
           />
@@ -88,14 +91,14 @@ export function SupplyFlow({ v, act, open, onClose }: { v: StudentView; act: Act
       )}
       {offer?.status === "choosing" && (
         <div className="flex flex-col items-center gap-3">
-          <p className="text-center font-display text-xl">정답! 세 카드 중 내 계산 결과와 들이가 같은 카드를 골라요.</p>
+          <p className="text-center font-display text-xl">정답! 세 카드 중 내 계산 결과와 {MEASURE_LABEL[unit]}가 같은 카드를 골라요.</p>
           <div className="flex flex-wrap justify-center gap-3 pb-3">
             {offer.cards.map((c) => (
               <PotionCard key={c.id} card={c} size="sm" selected={pick === c.id} mark={pick === c.id ? "take" : undefined} label={pick === c.id ? "가져오기" : undefined} onClick={() => setPick(c.id)} />
             ))}
           </div>
           <p className="font-display text-lg">내 카드 중 상자에 넣을 카드</p>
-          <div className="flex justify-center gap-3 pb-3">
+          <div className="flex flex-wrap justify-center gap-x-2 gap-y-4 pb-3">
             {s.hand.map((c) => (
               <PotionCard
                 key={c.id}
@@ -109,7 +112,11 @@ export function SupplyFlow({ v, act, open, onClose }: { v: StudentView; act: Act
               />
             ))}
           </div>
-          {offer.wrong_picks > 0 && <p className="text-sm text-wood">다른 카드를 골라 봐요. 같은 들이를 L와 mL로 바꿔 비교해요.</p>}
+          {offer.wrong_picks > 0 && (
+            <p className="text-sm text-wood">
+              다른 카드를 골라 봐요. {UNITS[unit].big}{josa(unit, "and")} {UNITS[unit].small}{josa(unit, "obj")} 같은 단위로 바꿔 비교해요.
+            </p>
+          )}
           <button
             className="btn btn-green btn-lg"
             disabled={!pick || !give || busy}
@@ -118,7 +125,7 @@ export function SupplyFlow({ v, act, open, onClose }: { v: StudentView; act: Act
               const r = await act<{ ok: boolean; code?: string }>("pick_supply", { p_offer_id: offer.id, p_card_id: pick, p_give_card_id: give });
               if (r && !r.ok) {
                 play("wrong");
-                toast("그 카드는 내 들이와 달라요. 다시 골라 봐요!", "bad");
+                toast(`그 카드는 내 목표와 ${MEASURE_LABEL[unit]}가 달라요. 다시 골라 봐요!`, "bad");
                 setPick(null);
               } else if (r?.ok) play("swap");
               setBusy(false);

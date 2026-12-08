@@ -1,35 +1,50 @@
 import { expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 
-/** 화면에 보이는 계산 카드 글자("9 L 800 mL − 3 L 900 mL")로 정답(mL)을 구한다. */
+/** "3 L 200 mL", "3200 mL", "3 kg 200 g", "3200 g" → 작은 단위 값 */
+export function parseAmount(s: string): number {
+  const big = s.match(/(\d+)\s*(?:L|kg)(?![a-zA-Z])/);
+  const small = s.match(/(\d+)\s*(?:mL|g)(?![a-zA-Z])/);
+  return (big ? Number(big[1]) * 1000 : 0) + (small ? Number(small[1]) : 0);
+}
+
+/** 계산 카드 글자("9 L 800 mL − 3 L 900 mL", "2 kg 300 g + 800 g")로 정답(작은 단위)을 구한다. */
 export function solveQuestionText(text: string): number {
-  const t = text.replace(/\s+/g, " ").replace("계산 카드", "").trim();
+  const t = text.replace(/\s+/g, " ").trim();
   const m = t.match(/^(.*?)\s*([+−-])\s*(.*)$/);
   if (!m) throw new Error("계산 카드를 읽지 못했어요: " + text);
-  const toMl = (s: string) => {
-    const l = s.match(/(\d+)\s*L(?![a-z])/);
-    const ml = s.match(/(\d+)\s*mL/);
-    return (l ? Number(l[1]) * 1000 : 0) + (ml ? Number(ml[1]) : 0);
-  };
-  const a = toMl(m[1]);
-  const b = toMl(m[3]);
+  const a = parseAmount(m[1]);
+  const b = parseAmount(m[3]);
   return m[2] === "+" ? a + b : a - b;
 }
 
-/** 답 입력 칸(L+mL 또는 mL만)에 값을 넣고 확인을 누른다. */
-export async function answer(page: Page, totalMl: number, scope = page.locator("body")) {
-  const lBox = scope.getByLabel("L 칸", { exact: true });
-  if (await lBox.count()) {
-    await lBox.fill(String(Math.floor(totalMl / 1000)));
-    await scope.getByLabel("mL 칸", { exact: true }).fill(String(totalMl % 1000));
+/** 답 입력 칸(L+mL / kg+g, 또는 mL / g만)에 값을 넣고 확인을 누른다. */
+export async function answer(page: Page, total: number, scope = page.locator("body")) {
+  const box = (name: string) => scope.getByLabel(name, { exact: true });
+  const big = (await box("L 칸").count()) ? box("L 칸") : (await box("kg 칸").count()) ? box("kg 칸") : null;
+  const small = (await box("mL 칸").count()) ? box("mL 칸") : box("g 칸");
+  if (big) {
+    await big.fill(String(Math.floor(total / 1000)));
+    await small.fill(String(total % 1000));
   } else {
-    await scope.getByLabel("mL 칸", { exact: true }).fill(String(totalMl));
+    await small.fill(String(total));
   }
   await scope.getByRole("button", { name: "확인", exact: true }).click();
 }
 
+/** 화면의 첫 계산 카드(세로셈) 문제를 읽어 정답을 구한다. */
 export async function readQuestion(page: Page) {
-  const text = await page.getByText("계산 카드", { exact: true }).locator("..").innerText();
-  return solveQuestionText(text);
+  const label = await page.getByRole("math").first().getAttribute("aria-label");
+  return solveQuestionText(label ?? "");
+}
+
+/** 교환 문제("3 kg 200 g은 몇 g일까요?")를 풀어 답한다. 문제가 없으면 false. */
+export async function solveExchangeQuiz(page: Page) {
+  const quiz = page.getByTestId("exchange-quiz");
+  if (!(await quiz.isVisible().catch(() => false))) return false;
+  const text = await page.getByTestId("exchange-quiz-text").innerText();
+  const amount = text.split(/[은는]\s*몇/)[0];
+  await answer(page, parseAmount(amount), quiz);
+  return true;
 }
 
 /** 콘솔 오류와 페이지 오류를 모아 둔다. */
@@ -87,6 +102,9 @@ export async function playMatch(a: Page, b: Page) {
       if (await prompt.isVisible().catch(() => false)) {
         const pick = s.getByRole("radio", { name: RPS[Math.floor(Math.random() * 3)], exact: true });
         if (await pick.isEnabled().catch(() => false)) await pick.click().catch(() => {});
+      }
+      if (await solveExchangeQuiz(s)) {
+        await expect(s.getByText("이겼어요! 카드를 바꿔요")).toBeVisible();
       }
       if (await s.getByText("이겼어요! 카드를 바꿔요").isVisible().catch(() => false)) {
         const takeRow = s.getByText("가져올 카드 1장").locator("..").getByRole("button");

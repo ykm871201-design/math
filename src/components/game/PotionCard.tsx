@@ -13,10 +13,10 @@ export interface CardFace {
 }
 
 const SIZES = {
-  xs: { w: "w-[52px]", h: "h-[72px]", potion: 30, text: "text-[11px]" },
-  sm: { w: "w-[92px]", h: "h-[128px]", potion: 54, text: "text-[15px]" },
-  md: { w: "w-[124px]", h: "h-[170px]", potion: 76, text: "text-lg" },
-  lg: { w: "w-[150px]", h: "h-[206px]", potion: 96, text: "text-xl" },
+  xs: { w: "w-[52px]", h: "h-[72px]", potion: 30, text: "text-[11px]", long: "text-[9px]" },
+  sm: { w: "w-[92px]", h: "h-[128px]", potion: 54, text: "text-[15px]", long: "text-[13px]" },
+  md: { w: "w-[124px]", h: "h-[170px]", potion: 76, text: "text-lg", long: "text-base" },
+  lg: { w: "w-[150px]", h: "h-[206px]", potion: 96, text: "text-xl", long: "text-lg" },
 } as const;
 
 export function CardBack({ size = "md" }: { size?: keyof typeof SIZES }) {
@@ -82,8 +82,8 @@ export function PotionCard({
       </div>
       <div
         className={cx(
-          "w-full rounded-lg bg-white/80 px-1 py-0.5 text-center font-display leading-tight text-wood-dark shadow-[inset_0_-2px_0_rgba(0,0,0,.08)]",
-          s.text,
+          "w-full whitespace-nowrap rounded-lg bg-white/80 px-0.5 py-0.5 text-center font-display leading-tight tracking-tight text-wood-dark shadow-[inset_0_-2px_0_rgba(0,0,0,.08)]",
+          (card.text?.length ?? 0) > 8 ? s.long : s.text,
         )}
       >
         {card.text}
@@ -97,7 +97,7 @@ export function PotionCard({
       onClick={interactive ? onClick : undefined}
       disabled={!interactive}
       aria-pressed={selected}
-      aria-label={card.hidden ? "뒤집힌 카드" : `들이 카드 ${card.text}${card.protected ? " (보호 중)" : ""}`}
+      aria-label={card.hidden ? "뒤집힌 카드" : `물약 카드 ${card.text}${card.protected ? " (보호 중)" : ""}`}
       className={cx("relative shrink-0 rounded-2xl", interactive ? "cursor-pointer" : "cursor-default")}
       initial={{ rotateY: 90, opacity: 0 }}
       animate={{ rotateY: 0, opacity: 1, y: selected ? -12 : 0 }}

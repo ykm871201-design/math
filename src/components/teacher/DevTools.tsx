@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, CheckCircle2, FlaskConical, Play, Square, Trash2, WifiOff, Wrench } from "lucide-react";
 import { cx, toast } from "@/components/ui/kit";
-import { createRoundDeal, isHandComplete, validateDeal } from "@/lib/game/deck";
+import { createRoundDeal, isHandComplete, targetOf, validateDeal } from "@/lib/game/deck";
 import { mulberry32 } from "@/lib/game/random";
 import { rpc } from "@/lib/supabase/rpc";
 import type { TeacherView } from "@/lib/types";
@@ -50,9 +50,14 @@ export function DevTools({ v, act, realtimeOk }: { v: TeacherView; act: TAct; re
       for (let t = 0; t < 20; t++) {
         const players = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, teamId: `t${i % 4}` }));
         const rng = mulberry32(n * 1000 + t);
-        const deal = createRoundDeal(players, rng, { difficulty: (["easy", "normal", "hard", "mixed"] as const)[t % 4], step: t % 5 === 0 ? 10 : 100 });
+        const deal = createRoundDeal(players, rng, {
+          difficulty: (["easy", "normal", "hard", "mixed"] as const)[t % 4],
+          step: t % 5 === 0 ? 10 : 100,
+          handSize: 2 + (t % 4),
+          measure: (["volume", "weight", "mixed"] as const)[t % 3],
+        });
         const val = validateDeal(players, deal);
-        const anyComplete = players.some((p) => isHandComplete(deal.hands[p.id], deal.questions[p.id].answer));
+        const anyComplete = players.some((p) => isHandComplete(deal.hands[p.id], targetOf(deal.questions[p.id]), deal.handSize));
         if (val.ok && !anyComplete) ok++;
         else problems.push(`${n}명 #${t}: ${val.errors.join(", ") || "처음부터 완성된 손패"}`);
       }
@@ -66,7 +71,7 @@ export function DevTools({ v, act, realtimeOk }: { v: TeacherView; act: TAct; re
     if (!r) return;
     say(
       r.ok
-        ? `카드 무결성 통과 (전체 ${r.total_cards}장, 모든 학생 2장)`
+        ? `카드 무결성 통과 (전체 ${r.total_cards}장, 모든 학생 손패 수 맞음)`
         : `카드 무결성 문제: 손패 이상 ${r.bad_hands.length}명, 남은 컴퓨터 카드 ${r.orphan_computer_cards}, 보호 중복 ${r.multi_protect}, 중복 대결 ${r.duplicate_matches}`,
     );
     toast(r.ok ? "카드 무결성 검사 통과!" : "카드 무결성 문제가 있어요.", r.ok ? "good" : "bad");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatVolume, fromParts, parseLmlAnswer, parseMlAnswer, toParts } from "@/lib/game/volume";
+import { formatVolume, fromParts, josa, measureOf, parseLmlAnswer, parseMlAnswer, toParts, type VolumeFormat } from "@/lib/game/volume";
 import {
   computeAnswer,
   generateCalcQuestion,
@@ -9,7 +9,7 @@ import {
   questionText,
   type Difficulty,
 } from "@/lib/game/questions";
-import { createRoundDeal, isHandComplete, validateDeal } from "@/lib/game/deck";
+import { cardMatches, clampHandSize, createRoundDeal, isHandComplete, matchCount, targetOf, validateDeal } from "@/lib/game/deck";
 import { mulberry32 } from "@/lib/game/random";
 import { judgeRps, RPS_CHOICES, computerChoice } from "@/lib/game/rps";
 import { assignTeams, balancedTeamSizes } from "@/lib/game/teams";
@@ -110,37 +110,60 @@ describe("문제 생성", () => {
 });
 
 describe("카드 생성 및 배부", () => {
-  for (const n of [2, 3, 4, 5, 7, 12, 19, 20, 30]) {
-    it(`${n}명: 덱 규칙을 지킨다 (여러 시드)`, () => {
-      for (let seed = 1; seed <= 25; seed++) {
-        const players = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, teamId: `t${i % 4}` }));
-        const deal = createRoundDeal(players, mulberry32(seed * 101 + n), { difficulty: "mixed" });
-        const v = validateDeal(players, deal);
-        expect(v.errors).toEqual([]);
-        // 기본 배부 카드 = 2N장
-        const hands = Object.values(deal.hands).flat();
-        expect(hands.length).toBe(2 * n);
-        // 처음부터 완료된 학생 없음
-        for (const p of players) expect(isHandComplete(deal.hands[p.id], deal.questions[p.id].answer)).toBe(false);
-        // 손패의 값 multiset = 목표 × 2
-        const handValues = hands.map((c) => c.value).sort((a, b) => a - b);
-        const targetValues = players.flatMap((p) => [deal.questions[p.id].answer, deal.questions[p.id].answer]).sort((a, b) => a - b);
-        expect(handValues).toEqual(targetValues);
-        // 목표마다 L/mL 두 표기가 모두 존재
-        for (const p of players) {
-          const t = deal.questions[p.id].answer;
-          const formats = new Set(hands.filter((c) => c.value === t).map((c) => c.format));
-          expect(formats.size).toBe(2);
+  const key = (c: { value: number; format: VolumeFormat }) => `${measureOf(c.format)}:${c.value}`;
+  for (const [handSize, measure] of [[2, "volume"], [5, "volume"], [5, "mixed"], [3, "weight"], [4, "mixed"]] as const) {
+    for (const n of [2, 3, 5, 12, 20, 30]) {
+      it(`${n}명 · ${handSize}장 · ${measure}: 덱 규칙을 지킨다 (여러 시드)`, () => {
+        for (let seed = 1; seed <= 15; seed++) {
+          const players = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, teamId: `t${i % 4}` }));
+          const deal = createRoundDeal(players, mulberry32(seed * 101 + n), { difficulty: "mixed", handSize, measure });
+          expect(deal.handSize).toBe(handSize);
+          const v = validateDeal(players, deal);
+          expect(v.errors).toEqual([]);
+          // 배부 카드 = handSize × N장
+          const hands = Object.values(deal.hands).flat();
+          expect(hands.length).toBe(handSize * n);
+          for (const p of players) {
+            expect(deal.hands[p.id]).toHaveLength(handSize);
+            // 처음부터 완료된 학생 없음
+            expect(isHandComplete(deal.hands[p.id], targetOf(deal.questions[p.id]), handSize)).toBe(false);
+            // 문제와 카드의 단위가 맞음
+            if (measure !== "mixed") expect(deal.questions[p.id].measure).toBe(measure);
+          }
+          // 손패의 (단위, 값) multiset = 목표 × handSize
+          const handKeys = hands.map(key).sort();
+          const targetKeys = players.flatMap((p) => Array.from({ length: handSize }, () => `${deal.questions[p.id].measure}:${deal.questions[p.id].answer}`)).sort();
+          expect(handKeys).toEqual(targetKeys);
+          // 목표마다 큰 단위/작은 단위 두 표기가 모두 존재
+          for (const p of players) {
+            const t = targetOf(deal.questions[p.id]);
+            const formats = new Set(hands.filter((c) => cardMatches(c, t)).map((c) => c.format));
+            expect(formats.size).toBe(2);
+          }
+          // 예비 카드: 학생 수 이상 + 헷갈리는 카드
+          expect(deal.reserve.length).toBeGreaterThanOrEqual(n + 4);
         }
-        // 예비 카드: 학생 수 이상 + 헷갈리는 카드
-        expect(deal.reserve.length).toBeGreaterThanOrEqual(n + 4);
-      }
-    });
+      });
+    }
   }
+  it("숫자가 같아도 단위가 다르면 같은 카드가 아니다", () => {
+    const t = { value: 1800, measure: "weight" } as const;
+    expect(cardMatches({ value: 1800, format: "g" }, t)).toBe(true);
+    expect(cardMatches({ value: 1800, format: "kgg" }, t)).toBe(true);
+    expect(cardMatches({ value: 1800, format: "ml" }, t)).toBe(false);
+    expect(matchCount([{ value: 1800, format: "g" }, { value: 1800, format: "lml" }], t)).toBe(1);
+  });
   it("1명(연습)도 배부할 수 있다", () => {
-    const deal = createRoundDeal([{ id: "me" }], mulberry32(1), { difficulty: "easy" });
-    expect(validateDeal([{ id: "me" }], deal).ok).toBe(true);
-    expect(isHandComplete(deal.hands.me, deal.questions.me.answer)).toBe(false);
+    for (const handSize of [2, 5]) {
+      const deal = createRoundDeal([{ id: "me" }], mulberry32(handSize), { difficulty: "easy", handSize, measure: "mixed" });
+      expect(validateDeal([{ id: "me" }], deal).ok).toBe(true);
+      expect(isHandComplete(deal.hands.me, targetOf(deal.questions.me), handSize)).toBe(false);
+    }
+  });
+  it("손패 수는 2~5장으로 제한된다", () => {
+    expect(clampHandSize(1)).toBe(2);
+    expect(clampHandSize(9)).toBe(5);
+    expect(clampHandSize(Number.NaN)).toBe(5);
   });
 });
 
@@ -258,5 +281,31 @@ describe("설정", () => {
     expect(s.maxPlayers).toBe(40);
     expect(s.teamSize).toBe(2);
     expect(s.rpsSeconds).toBe(DEFAULT_SETTINGS.rpsSeconds);
+  });
+});
+
+describe("무게(kg·g) 표기와 조사", () => {
+  it("kg·g를 L·mL와 같은 규칙으로 표기한다", () => {
+    expect(formatVolume(1800, "kgg")).toBe("1 kg 800 g");
+    expect(formatVolume(1800, "g")).toBe("1800 g");
+    expect(formatVolume(2000, "kgg")).toBe("2 kg");
+    expect(formatVolume(1800, "lml")).toBe("1 L 800 mL");
+  });
+  it("단위에 맞는 조사를 붙인다", () => {
+    expect(josa("volume", "and")).toBe("와");
+    expect(josa("weight", "and")).toBe("과");
+    expect(josa("weight", "topic")).toBe("은");
+  });
+  it("무게 문제는 kg·g 표기만 쓴다", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const q = generateCalcQuestion(mulberry32(seed), { difficulty: "mixed", measure: "weight" });
+      expect(q.measure).toBe("weight");
+      expect(["kgg", "g"]).toContain(q.aFormat);
+      expect(["kgg", "g"]).toContain(q.bFormat);
+      expect(questionText(q)).not.toMatch(/L|mL/);
+      expect(isValidMainQuestion(q)).toBe(true);
+    }
+    const c = generateConvertQuestion(mulberry32(3), 100, "weight");
+    expect(["to_g", "to_kgg"]).toContain(c.kind);
   });
 });

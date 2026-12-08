@@ -1,14 +1,14 @@
 /**
  * 개인 연습 모드 엔진 (네트워크 없이 브라우저에서 동작).
- * 실시간 모드와 같은 규칙: 계산 → 친구(컴퓨터) 만나기 → 가위바위보 → 승자가 카드 1:1 교환 → 같은 들이 2장 모으기.
+ * 실시간 모드와 같은 규칙: 계산 → 친구(컴퓨터) 만나기 → 가위바위보 → (이기면 교환 문제) → 승자가 카드 1:1 교환 → 같은 양의 카드 모으기.
  * 모든 상태 변경은 새 객체를 돌려주는 순수 함수로 구현한다.
  */
-import { createRoundDeal, isHandComplete, matchCount } from "./deck";
+import { cardMatches, createRoundDeal, DEFAULT_HAND_SIZE, isHandComplete, matchCount, targetOf, type Target } from "./deck";
 import { classifyAnswer, type ErrorType } from "./errors";
-import { generateConvertQuestion, nearMissValues, type CalcQuestion, type ConvertQuestion, type Difficulty, type Step } from "./questions";
+import { generateConvertQuestion, nearMissValues, type CalcQuestion, type ConvertQuestion, type Difficulty, type MeasureSetting, type Step } from "./questions";
 import { pick, secureRng, shuffle, type Rng } from "./random";
 import { computerChoice, judgeRps, type RpsChoice } from "./rps";
-import type { VolumeFormat } from "./volume";
+import { bigFormat, smallFormat, type VolumeFormat } from "./volume";
 
 export interface PCard {
   id: string;
@@ -21,7 +21,7 @@ export interface PComputer {
   id: string;
   animal: string;
   name: string;
-  target: number;
+  target: Target;
   hand: PCard[];
   completed: boolean;
 }
@@ -31,6 +31,7 @@ export type PracticePhase =
   | "ready"
   | "searching"
   | "rps"
+  | "won_quiz"
   | "won"
   | "lost"
   | "supply_question"
@@ -40,8 +41,10 @@ export type PracticePhase =
 export interface PracticeState {
   difficulty: Difficulty;
   step: Step;
+  handSize: number;
+  measureSetting: MeasureSetting;
   question: CalcQuestion;
-  target: number;
+  target: Target;
   wrongAttempts: number;
   attempts: { submitted: number; type: ErrorType }[];
   hintsShown: number;
@@ -64,6 +67,10 @@ export interface PracticeState {
   supplyUses: number;
   supplyQuestion: ConvertQuestion | null;
   supplyOffer: PCard[];
+  /** 가위바위보에서 이겨도 단위 바꾸기 문제를 맞혀야 카드를 가져올 수 있다 */
+  exchangeQuiz: boolean;
+  exchangeQuestion: ConvertQuestion | null;
+  exchangeQuizWrong: number;
   message: string | null;
   startedAt: number;
   completedAt: number | null;
@@ -79,13 +86,26 @@ const COMPUTER_ROSTER = [
   { animal: "owl", name: "부엉이 박사" },
 ];
 
-export function newPracticeGame(difficulty: Difficulty, rng: Rng = Math.random, step: Step = 100, computerCount = 3, now = Date.now()): PracticeState {
-  const roster = shuffle(rng, COMPUTER_ROSTER).slice(0, computerCount);
+export interface PracticeOptions {
+  step?: Step;
+  computerCount?: number;
+  handSize?: number;
+  measure?: MeasureSetting;
+  /** 교환 문제 (기본 켬) */
+  exchangeQuiz?: boolean;
+  now?: number;
+}
+
+export function newPracticeGame(difficulty: Difficulty, rng: Rng = Math.random, opts: PracticeOptions = {}): PracticeState {
+  const step = opts.step ?? 100;
+  const now = opts.now ?? Date.now();
+  const measureSetting = opts.measure ?? "mixed";
+  const roster = shuffle(rng, COMPUTER_ROSTER).slice(0, opts.computerCount ?? 3);
   const ids = ["me", ...roster.map((_, i) => `c${i}`)];
   const deal = createRoundDeal(
     ids.map((id) => ({ id })),
     rng,
-    { difficulty, step },
+    { difficulty, step, handSize: opts.handSize ?? DEFAULT_HAND_SIZE, measure: measureSetting },
   );
   let n = 0;
   const card = (c: { value: number; format: VolumeFormat }): PCard => ({ id: `k${n++}`, value: c.value, format: c.format });
@@ -93,15 +113,17 @@ export function newPracticeGame(difficulty: Difficulty, rng: Rng = Math.random, 
     id: `c${i}`,
     animal: r.animal,
     name: r.name,
-    target: deal.questions[`c${i}`].answer,
+    target: targetOf(deal.questions[`c${i}`]),
     hand: deal.hands[`c${i}`].map(card),
     completed: false,
   }));
   return {
     difficulty,
     step,
+    handSize: deal.handSize,
+    measureSetting,
     question: deal.questions.me,
-    target: deal.questions.me.answer,
+    target: targetOf(deal.questions.me),
     wrongAttempts: 0,
     attempts: [],
     hintsShown: 0,
@@ -123,6 +145,9 @@ export function newPracticeGame(difficulty: Difficulty, rng: Rng = Math.random, 
     supplyUses: 0,
     supplyQuestion: null,
     supplyOffer: [],
+    exchangeQuiz: opts.exchangeQuiz ?? true,
+    exchangeQuestion: null,
+    exchangeQuizWrong: 0,
     message: null,
     startedAt: now,
     completedAt: null,
@@ -165,15 +190,15 @@ export function findOpponent(s: PracticeState, rng: Rng = secureRng): PracticeSt
   };
 }
 
-function bestGive(hand: PCard[], target: number, rng: Rng): PCard {
+function bestGive(hand: PCard[], target: Target, rng: Rng): PCard {
   const free = hand.filter((c) => !c.protected);
-  const useless = free.filter((c) => c.value !== target);
+  const useless = free.filter((c) => !cardMatches(c, target));
   return pick(rng, useless.length ? useless : free);
 }
 
-function bestTake(theirHand: PCard[], myTarget: number, rng: Rng): PCard {
+function bestTake(theirHand: PCard[], myTarget: Target, rng: Rng): PCard {
   const free = theirHand.filter((c) => !c.protected);
-  const useful = free.filter((c) => c.value === myTarget);
+  const useful = free.filter((c) => cardMatches(c, myTarget));
   return pick(rng, useful.length ? useful : free);
 }
 
@@ -193,7 +218,9 @@ export function chooseRps(s: PracticeState, choice: RpsChoice, rng: Rng = secure
   if (outcome === "a") {
     return {
       ...s,
-      phase: "won",
+      phase: s.exchangeQuiz ? "won_quiz" : "won",
+      exchangeQuestion: s.exchangeQuiz ? generateConvertQuestion(rng, s.step, s.target.measure) : null,
+      exchangeQuizWrong: 0,
       wins: s.wins + 1,
       loseStreak: 0,
       hiddenComputerChoice: null,
@@ -229,7 +256,7 @@ export function chooseRps(s: PracticeState, choice: RpsChoice, rng: Rng = secure
 }
 
 function updateComputer(c: PComputer): PComputer {
-  return { ...c, completed: isHandComplete(c.hand, c.target) };
+  return { ...c, completed: isHandComplete(c.hand, c.target, c.hand.length) };
 }
 
 export function exchangeCards(s: PracticeState, takeId: string, giveId: string, rng: Rng = secureRng): PracticeState {
@@ -261,9 +288,18 @@ export function exchangeCards(s: PracticeState, takeId: string, giveId: string, 
   );
 }
 
+/** 교환 문제 답하기: 맞히면 상대 카드가 공개되고 교환할 수 있다. */
+export function answerExchangeQuiz(s: PracticeState, total: number): PracticeState {
+  if (s.phase !== "won_quiz" || !s.exchangeQuestion) return s;
+  if (total !== s.exchangeQuestion.value) {
+    return { ...s, exchangeQuizWrong: s.exchangeQuizWrong + 1, message: "아쉬워요. 다시 생각해 볼까요?" };
+  }
+  return { ...s, phase: "won", exchangeQuestion: null, message: "정답! 이제 가져올 카드를 골라요." };
+}
+
 export function skipExchange(s: PracticeState, rng: Rng = secureRng): PracticeState {
-  if (s.phase !== "won") return s;
-  return simulateComputers({ ...s, phase: "ready", opponentId: null, matchesSinceProgress: s.matchesSinceProgress + 1, message: "교환하지 않고 넘어갔어요." }, rng);
+  if (s.phase !== "won" && s.phase !== "won_quiz") return s;
+  return simulateComputers({ ...s, phase: "ready", opponentId: null, exchangeQuestion: null, matchesSinceProgress: s.matchesSinceProgress + 1, message: "교환하지 않고 넘어갔어요." }, rng);
 }
 
 export function continueAfterLoss(s: PracticeState): PracticeState {
@@ -279,7 +315,7 @@ export function simulateComputers(s: PracticeState, rng: Rng): PracticeState {
   const [winner, loser] = rng() < 0.5 ? [a, b] : [b, a];
   const take = bestTake(loser.hand, winner.target, rng);
   const give = bestGive(winner.hand, winner.target, rng);
-  if (take.value !== winner.target) return s; // 필요한 카드가 없으면 교환 포기
+  if (!cardMatches(take, winner.target)) return s; // 필요한 카드가 없으면 교환 포기
   const computers = s.computers.map((c) => {
     if (c.id === winner.id) return updateComputer({ ...c, hand: c.hand.map((h) => (h.id === give.id ? take : h)) });
     if (c.id === loser.id) return updateComputer({ ...c, hand: c.hand.map((h) => (h.id === take.id ? give : h)) });
@@ -289,10 +325,10 @@ export function simulateComputers(s: PracticeState, rng: Rng): PracticeState {
 }
 
 export function toggleProtect(s: PracticeState, cardId: string): PracticeState {
-  if (s.phase === "rps" || s.phase === "won") return { ...s, message: "대결 중에는 보호를 바꿀 수 없어요." };
+  if (s.phase === "rps" || s.phase === "won" || s.phase === "won_quiz") return { ...s, message: "대결 중에는 보호를 바꿀 수 없어요." };
   const card = s.hand.find((c) => c.id === cardId);
   if (!card) return s;
-  if (!card.protected && card.value !== s.target) return { ...s, message: "목표와 같은 들이의 카드만 보호할 수 있어요." };
+  if (!card.protected && !cardMatches(card, s.target)) return { ...s, message: "내 목표와 같은 양의 카드만 보호할 수 있어요." };
   const hand = s.hand.map((c) => (c.id === cardId ? { ...c, protected: !c.protected } : { ...c, protected: false }));
   return { ...s, hand, message: null };
 }
@@ -305,7 +341,7 @@ export function canOpenSupply(s: PracticeState): boolean {
 
 export function openSupply(s: PracticeState, rng: Rng = Math.random): PracticeState {
   if (!canOpenSupply(s)) return s;
-  return { ...s, phase: "supply_question", supplyQuestion: generateConvertQuestion(rng, s.step), message: null };
+  return { ...s, phase: "supply_question", supplyQuestion: generateConvertQuestion(rng, s.step, s.target.measure), message: null };
 }
 
 export function answerSupply(s: PracticeState, totalMl: number, rng: Rng = Math.random): PracticeState {
@@ -313,18 +349,20 @@ export function answerSupply(s: PracticeState, totalMl: number, rng: Rng = Math.
   if (totalMl !== s.supplyQuestion.value) return { ...s, message: "아쉬워요. 다시 생각해 볼까요?" };
   let supply = s.supply.slice();
   let nextId = s.nextId;
-  let match = supply.find((c) => c.value === s.target);
+  const m = s.target.measure;
+  const anyFormat = (): VolumeFormat => (rng() < 0.5 ? bigFormat(m) : smallFormat(m));
+  let match = supply.find((c) => cardMatches(c, s.target));
   if (!match) {
-    match = { id: `k${nextId++}`, value: s.target, format: rng() < 0.5 ? "lml" : "ml" };
+    match = { id: `k${nextId++}`, value: s.target.value, format: anyFormat() };
     supply.push(match);
   }
   const decoys: PCard[] = [];
-  for (const v of nearMissValues(s.target, s.step, rng)) {
+  for (const v of nearMissValues(s.target.value, s.step, rng)) {
     if (decoys.length >= 2) break;
-    const existing = supply.find((c) => c.value === v && !decoys.includes(c));
+    const existing = supply.find((c) => cardMatches(c, { value: v, measure: m }) && !decoys.includes(c));
     if (existing) decoys.push(existing);
     else {
-      const c: PCard = { id: `k${nextId++}`, value: v, format: rng() < 0.5 ? "lml" : "ml" };
+      const c: PCard = { id: `k${nextId++}`, value: v, format: anyFormat() };
       supply = [...supply, c];
       decoys.push(c);
     }
@@ -338,7 +376,7 @@ export function pickSupplyCard(s: PracticeState, offerId: string, giveId: string
   const give = s.hand.find((c) => c.id === giveId);
   if (!chosen || !give) return { ...s, message: "카드를 다시 골라 주세요." };
   if (give.protected) return { ...s, message: "보호한 카드는 줄 수 없어요." };
-  if (chosen.value !== s.target) return { ...s, message: "이 물약은 나의 목표 들이와 달라요. 다시 비교해 볼까요?" };
+  if (!cardMatches(chosen, s.target)) return { ...s, message: "이 물약은 나의 목표와 양이 달라요. 다시 비교해 볼까요?" };
   const hand = s.hand.map((c) => (c.id === give.id ? { ...chosen, protected: false } : c));
   const supply = [...s.supply.filter((c) => c.id !== chosen.id), { ...give, protected: false }];
   return {
@@ -356,10 +394,10 @@ export function pickSupplyCard(s: PracticeState, offerId: string, giveId: string
 }
 
 export function canClaimMission(s: PracticeState): boolean {
-  return (s.phase === "ready" || s.phase === "lost") && isHandComplete(s.hand, s.target);
+  return (s.phase === "ready" || s.phase === "lost") && isHandComplete(s.hand, s.target, s.handSize);
 }
 
 export function claimMission(s: PracticeState, now = Date.now()): PracticeState {
-  if (!isHandComplete(s.hand, s.target)) return { ...s, message: "아직 목표와 같은 들이의 카드가 2장이 아니에요." };
+  if (!isHandComplete(s.hand, s.target, s.handSize)) return { ...s, message: `아직 목표와 같은 카드가 ${s.handSize}장이 아니에요.` };
   return { ...s, phase: "complete", completedAt: now, message: null };
 }

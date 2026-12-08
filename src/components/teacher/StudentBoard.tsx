@@ -4,7 +4,10 @@ import { useState, type ReactNode } from "react";
 import { Ban, Calculator, Check, Gift, Lightbulb, MessageCircle, Search, Shield, Swords, UserX, WifiOff, XCircle } from "lucide-react";
 import { Animal } from "@/components/art/Animal";
 import { Modal, cx } from "@/components/ui/kit";
-import { formatVolume } from "@/lib/game/volume";
+import { formatAmount, measureOf, type Measure } from "@/lib/game/volume";
+
+type THand = NonNullable<TeacherPlayer["state"]>["hand"][number];
+const sameCard = (c: THand, target: number, unit: Measure) => c.value_ml === target && (c.format ? measureOf(c.format) : "volume") === unit;
 import type { TeacherPlayer, TeacherView } from "@/lib/types";
 import type { TAct } from "./Dashboard";
 
@@ -41,7 +44,8 @@ export function StudentBoard({ v, act }: { v: TeacherView; act: TAct }) {
               {g.players.map((p) => {
                 const ph = phaseLabel(p);
                 const s = p.state;
-                const match = s ? s.hand.filter((c) => c.value_ml === s.target_ml).length : 0;
+                const match = s ? s.hand.filter((c) => sameCard(c, s.target_ml, s.target_unit ?? "volume")).length : 0;
+                const size = s?.hand.length || 2;
                 return (
                   <li key={p.id}>
                     <button
@@ -62,7 +66,7 @@ export function StudentBoard({ v, act }: { v: TeacherView; act: TAct }) {
                             <span>
                               {s.wins}승 {s.losses}패
                             </span>
-                            <span>같은 카드 {match}/2</span>
+                            <span>같은 카드 {match}/{size}</span>
                           </div>
                         )}
                       </div>
@@ -112,14 +116,14 @@ function PlayerModal({ p, v, act, onClose }: { p: TeacherPlayer | null; v: Teach
                 계산 카드: <b>{s.question}</b>
               </div>
               <div>
-                정답: <b>{formatVolume(s.answer_ml, "lml")}</b> ({formatVolume(s.answer_ml, "ml")}) · {s.question_completed ? "맞힘" : "아직"} · 오답 {s.wrong_attempts}번 · 힌트 {s.hints_used}개
+                정답: <b>{formatAmount(s.answer_ml, s.target_unit ?? "volume")}</b> ({formatAmount(s.answer_ml, s.target_unit ?? "volume", true)}) · {s.question_completed ? "맞힘" : "아직"} · 오답 {s.wrong_attempts}번 · 힌트 {s.hints_used}개
               </div>
             </div>
             <div className="rounded-2xl bg-white/70 p-2">
               <div className="mb-1">들고 있는 카드</div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {s.hand.map((c) => (
-                  <span key={c.id} className={cx("chip text-base", c.value_ml === s.target_ml ? "border-leaf-dark bg-leaf/20" : "bg-parchment")}>
+                  <span key={c.id} className={cx("chip text-base", sameCard(c, s.target_ml, s.target_unit ?? "volume") ? "border-leaf-dark bg-leaf/20" : "bg-parchment")}>
                     {c.protected && <Shield size={14} />} {c.text}
                   </span>
                 ))}

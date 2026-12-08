@@ -26,6 +26,7 @@
 | `…000700_dev_and_grants.sql` | 개발·테스트 도구(가상 학생, 자동 진행, 무결성 검사)와 함수 실행 권한 정리 |
 | `…000800_search_path.sql` | 모든 함수의 search_path 고정 (Supabase 보안 점검 대응) |
 | `…000900_fk_indexes.sql` | 외래 키 인덱스 (방 삭제·정리 속도) |
+| `…001000_hand_size_weight_quiz.sql` | 모을 카드 수 설정(`handSize` 2~5, 기본 5), 무게(kg·g) 카드(`cards.unit`, `player_round_states.target_unit`, 같은 카드 = 값과 단위가 모두 같음), 교환 문제(`matches.exchange_quiz`, `answer_exchange_quiz`, 맞히기 전에는 상대 카드 비공개·교환 거절) |
 
 ### 주요 표
 
@@ -64,7 +65,7 @@
 ## 게임 시작 흐름
 
 교사 화면이 `buildStartPayload`(src/lib/game/startPayload.ts)로 학생별 문제와 카드 덱을 만들고, `start_round`가 서버에서 **모든 규칙을 다시 검증**한 뒤 저장합니다
-(문제 형식과 단위 칸, 답의 범위, 학생마다 카드 2장, 처음부터 미션이 완성된 학생이 없음, 카드 값 범위 등). 그사이 학생이 들어오거나 나가면 `PLAYERS_CHANGED`로 거절되고 화면이 한 번 다시 시도합니다.
+(문제 형식과 단위 칸, 답의 범위, 학생마다 카드 handSize장, 처음부터 미션이 완성된 학생이 없음, 카드 값 범위 등). 그사이 학생이 들어오거나 나가면 `PLAYERS_CHANGED`로 거절되고 화면이 한 번 다시 시도합니다.
 
 ## 프런트엔드
 

@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 import { Toggle, cx } from "@/components/ui/kit";
-import { DIFFICULTY_LABEL, type Difficulty } from "@/lib/game/questions";
+import { MAX_HAND_SIZE, MIN_HAND_SIZE } from "@/lib/game/deck";
+import { DIFFICULTY_LABEL, MEASURE_SETTING_LABEL, type Difficulty, type MeasureSetting } from "@/lib/game/questions";
 import { SETTING_LIMITS, type GameMode, type RoomSettings } from "@/lib/game/settings";
 
 function Seg<T extends string | number>({ value, options, onChange, disabled }: { value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: boolean }) {
@@ -88,6 +89,22 @@ export function SettingsForm({
       <Row label="게임 시간">
         <Num value={Math.round(s.timeLimitSec / 60)} onChange={(v) => set({ timeLimitSec: v * 60 })} min={2} max={30} suffix="분" disabled={locked} />
       </Row>
+      <Row label="모을 카드 수" hint="같은 카드를 몇 장 모으면 미션 완료인지 (손패 수와 같아요)">
+        <Seg<number>
+          value={s.handSize}
+          onChange={(v) => set({ handSize: v })}
+          disabled={locked}
+          options={Array.from({ length: MAX_HAND_SIZE - MIN_HAND_SIZE + 1 }, (_, i) => [MIN_HAND_SIZE + i, `${MIN_HAND_SIZE + i}장`])}
+        />
+      </Row>
+      <Row label="문제 종류" hint="섞기: 학생마다 들이 또는 무게가 무작위로 정해져요">
+        <Seg<MeasureSetting>
+          value={s.measure}
+          onChange={(v) => set({ measure: v })}
+          disabled={locked}
+          options={(["volume", "weight", "mixed"] as MeasureSetting[]).map((m) => [m, MEASURE_SETTING_LABEL[m]])}
+        />
+      </Row>
       <Row label="난이도" hint="쉬움: 받아올림 없음 · 보통: 받아올림·내림 · 어려움: 단위 섞임">
         <Seg<Difficulty>
           value={s.difficulty}
@@ -96,11 +113,11 @@ export function SettingsForm({
           options={(["easy", "normal", "hard", "mixed"] as Difficulty[]).map((d) => [d, DIFFICULTY_LABEL[d]])}
         />
       </Row>
-      <Row label="들이 단위" hint="문제·카드에 쓰는 mL 단위">
-        <Seg value={s.step} onChange={(v) => set({ step: v })} disabled={locked} options={[[100, "100 mL 단위"], [10, "10 mL 단위"]]} />
+      <Row label="작은 단위 크기" hint="문제·카드의 mL·g 부분을 몇 단위로 쓸지">
+        <Seg value={s.step} onChange={(v) => set({ step: v })} disabled={locked} options={[[100, "100 단위 (예: 300 mL)"], [10, "10 단위 (예: 350 g)"]]} />
       </Row>
       <Row label="답 쓰는 방법">
-        <Seg value={s.answerFormat} onChange={(v) => set({ answerFormat: v })} disabled={locked} options={[["lml", "□ L □ mL"], ["ml", "□ mL"]]} />
+        <Seg value={s.answerFormat} onChange={(v) => set({ answerFormat: v })} disabled={locked} options={[["lml", "□ L □ mL / □ kg □ g"], ["ml", "□ mL / □ g"]]} />
       </Row>
       <Row label="가위바위보 시간">
         <Num value={s.rpsSeconds} onChange={(v) => set({ rpsSeconds: v })} min={5} max={30} suffix="초" />
@@ -108,16 +125,19 @@ export function SettingsForm({
       <Row label="카드 교환 시간">
         <Num value={s.exchangeSeconds} onChange={(v) => set({ exchangeSeconds: v })} min={8} max={40} suffix="초" />
       </Row>
+      <Row label="교환 문제" hint="가위바위보에서 이겨도 단위 바꾸기 문제를 맞혀야 상대 카드를 가져와요">
+        <Seg<string> value={s.exchangeQuiz ? "on" : "off"} onChange={(v) => set({ exchangeQuiz: v === "on" })} options={[["on", "풀어야 가져가기"], ["off", "바로 가져가기"]]} />
+      </Row>
       <Row label="순위 공개" hint="학생 화면에 보여 줄 순위 (교사 화면에는 모두 보여요)">
         <Seg value={s.showRanking} onChange={(v) => set({ showRanking: v })} options={[["all", "전체"], ["top3", "1~3등만"], ["none", "숨기기"]]} />
       </Row>
       <div className="grid gap-x-6 sm:grid-cols-2">
         <Toggle label="힌트" hint="두 번 틀리면 단계별 힌트" checked={s.hintsEnabled} onChange={(v) => set({ hintsEnabled: v })} />
-        <Toggle label="카드 보호" hint="같은 들이 카드 1장 보호" checked={s.protectEnabled} onChange={(v) => set({ protectEnabled: v })} />
+        <Toggle label="카드 보호" hint="목표와 같은 카드 1장 보호" checked={s.protectEnabled} onChange={(v) => set({ protectEnabled: v })} />
         <Toggle label="보급 상자" hint="계속 지거나 오래 못 바꿀 때 도움" checked={s.supplyEnabled} onChange={(v) => set({ supplyEnabled: v })} />
         <Toggle label="컴퓨터 친구 채우기" hint="대결 상대가 없으면 컴퓨터가 상대" checked={s.computerFill} onChange={(v) => set({ computerFill: v })} />
         <Toggle label="1등 나오면 끝내기" hint="끄면 1등 뒤에도 계속" checked={s.endOnFirstWin} onChange={(v) => set({ endOnFirstWin: v })} />
-        <Toggle label="모은 카드 수 보여 주기" hint="학생 화면에 0/2, 1/2 표시" checked={s.showMatchHints} onChange={(v) => set({ showMatchHints: v })} />
+        <Toggle label="모은 카드 수 보여 주기" hint="학생 화면에 2/5처럼 표시" checked={s.showMatchHints} onChange={(v) => set({ showMatchHints: v })} />
         <Toggle label="학생 기기 소리 잠금" hint="켜면 학생 기기에서 소리가 나지 않아요" checked={s.soundLocked} onChange={(v) => set({ soundLocked: v })} />
       </div>
       {s.supplyEnabled && (

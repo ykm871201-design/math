@@ -1,5 +1,7 @@
 /** 서버 RPC가 돌려주는 화면 데이터 모양 */
 import type { RpsChoice } from "./game/rps";
+import type { MeasureSetting } from "./game/questions";
+import type { Measure, VolumeFormat } from "./game/volume";
 
 export type RoomStatus = "lobby" | "playing" | "paused" | "finished";
 export type RoundStatus = "playing" | "paused" | "finished";
@@ -8,7 +10,7 @@ export type Phase = "idle" | "searching" | "in_match" | "done" | "away";
 export interface CardView {
   id: string;
   value_ml?: number;
-  format?: "lml" | "ml";
+  format?: VolumeFormat;
   text?: string;
   protected?: boolean;
   hidden?: boolean;
@@ -45,6 +47,9 @@ export interface StudentView {
       exchangeSeconds: number;
       teamWinRule: "all" | "ratio";
       step: 100 | 10;
+      handSize?: number;
+      measure?: MeasureSetting;
+      exchangeQuiz?: boolean;
     };
   };
   round: {
@@ -66,9 +71,13 @@ export interface StudentView {
     members: { id: string; name: string; avatar: string; is_me: boolean; online: boolean; question_completed: boolean; mission_completed: boolean; progress: number | null }[];
   } | null;
   state: {
-    question: { kind: "add" | "sub"; a: number; b: number; a_format: "lml" | "ml"; b_format: "lml" | "ml"; text: string };
+    question: { kind: "add" | "sub"; a: number; b: number; a_format: VolumeFormat; b_format: VolumeFormat; text: string };
     question_completed: boolean;
     target_ml: number | null;
+    /** 들이 / 무게 (이전 서버는 보내지 않음 → 들이) */
+    target_unit?: Measure;
+    /** 모아야 하는 같은 카드 수 (이전 서버는 보내지 않음 → 2) */
+    hand_size?: number;
     wrong_attempts: number;
     hints_used: number;
     hint_granted: number;
@@ -87,7 +96,7 @@ export interface StudentView {
     offer: {
       id: string;
       status: "question" | "choosing";
-      question_type: "to_ml" | "to_lml";
+      question_type: "to_ml" | "to_lml" | "to_g" | "to_kgg";
       question_text: string;
       wrong_answers: number;
       wrong_picks: number;
@@ -109,6 +118,10 @@ export interface StudentView {
     last_reveal: { round: number; outcome: string; at: string; mine: RpsChoice | null; theirs: RpsChoice | null; my_auto: boolean | null } | null;
     i_won: boolean;
     computer_won: boolean | null;
+    /** 이긴 학생이 교환 문제를 아직 풀지 않음 (이전 서버는 보내지 않음) */
+    quiz_pending?: boolean;
+    /** 이긴 학생에게만: 교환 문제 (답은 오지 않는다) */
+    quiz?: { kind: "to_ml" | "to_lml" | "to_g" | "to_kgg"; text: string; wrong: number } | null;
     opponent: {
       is_computer: boolean;
       name: string;
@@ -144,6 +157,7 @@ export interface TeacherPlayer {
     question: string;
     answer_ml: number;
     target_ml: number;
+    target_unit?: Measure;
     question_completed: boolean;
     question_completed_at: string | null;
     wrong_attempts: number;
@@ -163,7 +177,7 @@ export interface TeacherPlayer {
     extra_solved: number;
     reclaimed: boolean;
     current_match_id: string | null;
-    hand: { id: string; value_ml: number; text: string; protected: boolean }[];
+    hand: { id: string; value_ml: number; format?: VolumeFormat; text: string; protected: boolean }[];
   } | null;
 }
 
@@ -203,7 +217,7 @@ export interface TeacherView {
 
 export interface DisplayView {
   server_now: string;
-  room: { id: string; code: string; name: string; mode: "team" | "individual"; status: RoomStatus; announcement: string | null; showRanking: string; teamWinRule: string };
+  room: { id: string; code: string; name: string; mode: "team" | "individual"; status: RoomStatus; announcement: string | null; showRanking: string; teamWinRule: string; handSize?: number };
   round: { id: string; no: number; status: RoundStatus; started_at: string; ends_at: string | null; paused_at: string | null; finished_at: string | null; winner_team_id: string | null } | null;
   teams: { id: string; name: string; avatar: string; color: string; members: { id: string; name: string; avatar: string; completed: boolean; completed_at: string | null; matching: number }[] }[];
   players: { id: string; name: string; avatar: string; team_id: string | null; completed: boolean; completed_at: string | null; matching: number }[];
@@ -240,6 +254,7 @@ export interface ResultsView {
       extra_tried: number;
       extra_solved: number;
       target_ml: number;
+      target_unit?: Measure;
     };
     final_cards: string[];
   }[];

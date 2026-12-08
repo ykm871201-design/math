@@ -28,16 +28,18 @@ export function ExchangePicker({
 }) {
   const [take, setTake] = useState<string | null>(null);
   const [give, setGive] = useState<string | null>(null);
+  // 카드가 많으면(5장 모으기) 두 줄로 쌓아 카드가 잘리지 않게 한다
+  const many = Math.max(oppCards.length, myCards.length) > 3;
   return (
     <div className="flex w-full flex-col items-center gap-3">
       <div className="flex w-full items-center justify-between gap-2">
         <h3 className="font-display text-2xl text-leaf-dark">이겼어요! 카드를 바꿔요</h3>
         <CountdownRing seconds={seconds} total={total} />
       </div>
-      <div className="grid w-full gap-2 sm:grid-cols-2">
+      <div className={many ? "grid w-full gap-2" : "grid w-full gap-2 sm:grid-cols-2"}>
       <div className="rounded-2xl bg-white/50 p-2">
         <p className="mb-1 font-display text-lg">① {oppName}의 카드에서 가져올 카드 1장</p>
-        <div className="flex justify-center gap-3 pb-3">
+        <div className="flex flex-wrap justify-center gap-x-2 gap-y-4 pb-3">
           {oppCards.map((c) => (
             <PotionCard
               key={c.id}
@@ -54,7 +56,7 @@ export function ExchangePicker({
       </div>
       <div className="rounded-2xl bg-white/50 p-2">
         <p className="mb-1 font-display text-lg">② 내 카드에서 줄 카드 1장</p>
-        <div className="flex justify-center gap-3 pb-3">
+        <div className="flex flex-wrap justify-center gap-x-2 gap-y-4 pb-3">
           {myCards.map((c) => (
             <PotionCard
               key={c.id}

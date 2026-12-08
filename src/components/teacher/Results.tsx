@@ -6,12 +6,12 @@ import { ArrowLeft, Calculator, Download, Printer, Trophy } from "lucide-react";
 import { Animal } from "@/components/art/Animal";
 import { ErrorBox, Spinner, cx } from "@/components/ui/kit";
 import { ERROR_TYPE_LABEL, classifyAnswer, type ErrorType } from "@/lib/game/errors";
-import { DIFFICULTY_LABEL } from "@/lib/game/questions";
 import { rankIndividuals, rankTeams } from "@/lib/game/ranking";
-import { formatVolume } from "@/lib/game/volume";
+import { DIFFICULTY_LABEL, MEASURE_SETTING_LABEL } from "@/lib/game/questions";
+import { formatAmount, measureOf, type VolumeFormat } from "@/lib/game/volume";
 import { GameError, rpc } from "@/lib/supabase/rpc";
 import type { ResultsView, TeacherView } from "@/lib/types";
-import { parseVolumeText, toCsv } from "@/lib/csv";
+import { parseAmountText, toCsv } from "@/lib/csv";
 
 const LEVEL: Record<string, string> = { easy: "쉬움", normal: "보통", hard: "어려움" };
 
@@ -48,9 +48,15 @@ export function Results({ roomId }: { roomId: string }) {
         const t = classifyAnswer({ kind: q.kind, a: q.a, b: q.b }, a.answer);
         types.set(t, (types.get(t) ?? 0) + 1);
       }
-      const matching = p.final_cards.filter((c) => parseVolumeText(c) === p.state.target_ml).length;
+      const unit = p.state.target_unit ?? measureOf(q.a_format as VolumeFormat);
+      const matching = p.final_cards.filter((c) => {
+        const a = parseAmountText(c);
+        return a != null && a.value === p.state.target_ml && a.measure === unit;
+      }).length;
+      const size = p.final_cards.length || 2;
       const firstTry = p.attempts[0]?.correct ?? false;
-      return { p, wrong, types, matching, firstTry };
+      const fmt = (n: number) => formatAmount(n, unit);
+      return { p, wrong, types, matching, size, firstTry, fmt };
     });
   }, [data]);
 
@@ -90,13 +96,13 @@ export function Results({ roomId }: { roomId: string }) {
         teamName(r.p.team_id),
         r.p.question.text,
         LEVEL[r.p.question.level] ?? r.p.question.level,
-        formatVolume(r.p.question.answer_ml, "lml"),
+        r.fmt(r.p.question.answer_ml),
         r.p.state.question_completed ? "O" : "X",
         r.firstTry ? "O" : "X",
         r.p.attempts.length,
         r.wrong.length,
         [...r.types].map(([t, c]) => `${ERROR_TYPE_LABEL[t]} ${c}`).join("; "),
-        r.p.attempts.map((a) => formatVolume(a.answer, "lml")).join(" → "),
+        r.p.attempts.map((a) => r.fmt(a.answer)).join(" → "),
         r.p.state.hints_used,
         r.p.supply_questions.reduce((a, q) => a + q.wrong_answers, 0),
         `${r.p.state.extra_solved}/${r.p.state.extra_tried}`,
@@ -104,7 +110,7 @@ export function Results({ roomId }: { roomId: string }) {
     ]);
   const gameCsv = () =>
     downloadCsv(`${data.room.name}_${data.round.round_no}회_게임결과.csv`, [
-      ["순위", "번호", "이름", "모둠", "미션 완료", "완료 순서", "완료 시각", "같은 들이 카드", "마지막 카드", "이김", "짐", "비김", "교환 횟수", "보급 상자"],
+      ["순위", "번호", "이름", "모둠", "미션 완료", "완료 순서", "완료 시각", "같은 카드", "마지막 카드", "이김", "짐", "비김", "교환 횟수", "보급 상자"],
       ...ranking.people.map((rp) => {
         const r = rows.find((x) => x.p.id === rp.id)!;
         return [
@@ -115,7 +121,7 @@ export function Results({ roomId }: { roomId: string }) {
           r.p.state.mission_completed ? "O" : "X",
           r.p.state.completion_seq ?? "",
           r.p.state.completed_at ? new Date(r.p.state.completed_at).toLocaleTimeString("ko-KR") : "",
-          `${r.matching}/2`,
+          `${r.matching}/${r.size}`,
           r.p.final_cards.join(" / "),
           r.p.state.wins,
           r.p.state.losses,
@@ -161,7 +167,8 @@ export function Results({ roomId }: { roomId: string }) {
           {data.room.name} · {data.round.round_no}번째 게임
         </h2>
         <p className="text-wood">
-          {data.room.mode === "team" ? "모둠 대결" : "개인 대결"} · 난이도 {DIFFICULTY_LABEL[s.difficulty]} · {s.step} mL 단위 · 답 형식 {s.answerFormat === "lml" ? "□ L □ mL" : "□ mL"} ·{" "}
+          {data.room.mode === "team" ? "모둠 대결" : "개인 대결"} · 난이도 {DIFFICULTY_LABEL[s.difficulty]} · {MEASURE_SETTING_LABEL[s.measure ?? "volume"]} · 같은 카드 {s.handSize ?? 2}장 모으기 ·{" "}
+          {s.step} 단위 · 답 형식 {s.answerFormat === "lml" ? "큰 단위·작은 단위" : "작은 단위만"} · 교환 문제 {s.exchangeQuiz === false ? "끔" : "켬"} ·{" "}
           {new Date(data.round.started_at).toLocaleString("ko-KR")}
           {data.round.status !== "finished" && " · 아직 진행 중"}
         </p>
@@ -222,7 +229,7 @@ export function Results({ roomId }: { roomId: string }) {
                     <span className="w-6 font-display text-lg">{rp.rank}</span>
                     <Animal id={p.avatar} size={26} />
                     <span className="flex-1 truncate">{p.name}</span>
-                    <span className="text-sm">{rp.missionCompleted ? "완료" : `${rp.matchingCards}/2`}</span>
+                    <span className="text-sm">{rp.missionCompleted ? "완료" : `${rp.matchingCards}/${rows.find((x) => x.p.id === rp.id)?.size ?? 2}`}</span>
                   </li>
                 );
               })}
@@ -259,12 +266,12 @@ export function Results({ roomId }: { roomId: string }) {
                 </td>
                 {data.room.mode === "team" && <td className="p-1">{teamName(r.p.team_id)}</td>}
                 <td className="p-1">{r.p.question.text}</td>
-                <td className="p-1">{formatVolume(r.p.question.answer_ml, "lml")}</td>
+                <td className="p-1">{r.fmt(r.p.question.answer_ml)}</td>
                 <td className="p-1">{r.p.state.question_completed ? (r.firstTry ? "한 번에 정답" : `정답 (${r.wrong.length}번 오답 후)`) : "미해결"}</td>
-                <td className="p-1">{r.p.attempts.map((a) => formatVolume(a.answer, "lml")).join(" → ") || "-"}</td>
+                <td className="p-1">{r.p.attempts.map((a) => r.fmt(a.answer)).join(" → ") || "-"}</td>
                 <td className="p-1">{[...r.types].map(([t, c]) => `${ERROR_TYPE_LABEL[t]}×${c}`).join(", ") || "-"}</td>
                 <td className="p-1">{r.p.state.hints_used}</td>
-                <td className="p-1">{r.p.state.mission_completed ? `완료 (${r.p.state.completion_seq}번째)` : `${r.matching}/2`}</td>
+                <td className="p-1">{r.p.state.mission_completed ? `완료 (${r.p.state.completion_seq}번째)` : `${r.matching}/${r.size}`}</td>
                 <td className="p-1">
                   {r.p.state.wins}/{r.p.state.losses}
                 </td>

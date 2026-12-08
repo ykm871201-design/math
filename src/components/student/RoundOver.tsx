@@ -4,7 +4,7 @@ import { Crown, Flag } from "lucide-react";
 import { Animal } from "@/components/art/Animal";
 import { Cabin } from "@/components/art/Scenery";
 import { cx } from "@/components/ui/kit";
-import { formatVolume } from "@/lib/game/volume";
+import { formatAmount } from "@/lib/game/volume";
 import type { StudentView } from "@/lib/types";
 
 const REASON: Record<string, string> = {
@@ -40,7 +40,7 @@ export function RoundOver({ v }: { v: StudentView }) {
             <>
               <Animal id={v.me.avatar} size={110} />
               <p className="mt-2 font-display text-xl">이번에는 아쉽지만, 계산을 끝까지 해낸 것도 멋져요!</p>
-              {s?.target_ml != null && <p className="text-wood">내 물약: {formatVolume(s.target_ml, "lml")} = {formatVolume(s.target_ml, "ml")}</p>}
+              {s?.target_ml != null && <p className="text-wood">내 물약: {formatAmount(s.target_ml, s.target_unit ?? "volume")} = {formatAmount(s.target_ml, s.target_unit ?? "volume", true)}</p>}
             </>
           )}
         </div>

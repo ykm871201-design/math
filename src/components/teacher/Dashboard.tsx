@@ -233,7 +233,7 @@ function StartBox({ v, act }: { v: TeacherView; act: TAct }) {
       <div className="flex-1">
         <h2 className="text-xl">게임 시작</h2>
         <p className="text-sm text-wood">
-          학생 {n}명 · {Math.round(v.room.settings.timeLimitSec / 60)}분 · 시작하면 학생마다 계산 카드 1장과 물약 카드 2장을 나눠 줘요.
+          학생 {n}명 · {Math.round(v.room.settings.timeLimitSec / 60)}분 · 시작하면 학생마다 계산 카드 1장과 물약 카드 {v.room.settings.handSize}장을 나눠 줘요.
           {noTeam && " 모둠 대결은 먼저 모둠을 만들어 주세요."}
         </p>
       </div>

@@ -1,29 +1,28 @@
-/** 단계별 힌트. 정답을 직접 알려 주지 않고 계산 방법을 안내한다. */
+/** 단계별 힌트. 정답을 직접 알려 주지 않고 계산 방법을 안내한다. 들이(L·mL)와 무게(kg·g) 모두 같은 방식. */
 import { calcSymbol, needsRegroup, type CalcQuestion } from "./questions";
-import { formatVolume, toParts } from "./volume";
+import { formatVolume, isSmallOnly, josa, measureOf, smallFormat, toParts, UNITS } from "./volume";
 
 export function hintsFor(q: Pick<CalcQuestion, "kind" | "a" | "b" | "aFormat" | "bFormat">): string[] {
+  const m = measureOf(q.aFormat);
+  const { big: B, small: S } = UNITS[m];
   const a = toParts(q.a);
   const b = toParts(q.b);
-  const hints: string[] = ["1 L는 1000 mL예요."];
-  if (q.aFormat === "ml" || q.bFormat === "ml") {
-    const which = q.aFormat === "ml" ? q.a : q.b;
-    hints.push(`먼저 ${formatVolume(which, "ml")}를 몇 L 몇 mL로 바꾸어 보세요. (1000 mL = 1 L)`);
+  const hints: string[] = [`1 ${B}${josa(m, "topic")} 1000 ${S}${josa(m, "is")}.`];
+  if (isSmallOnly(q.aFormat) || isSmallOnly(q.bFormat)) {
+    const which = isSmallOnly(q.aFormat) ? q.a : q.b;
+    hints.push(`먼저 ${formatVolume(which, smallFormat(m))}${josa(m, "obj")} 몇 ${B} 몇 ${S}${josa(m, "to")} 바꾸어 보세요. (1000 ${S} = 1 ${B})`);
   } else {
-    hints.push("L는 L끼리, mL는 mL끼리 계산해 보세요.");
+    hints.push(`${B}${josa(m, "topic")} ${B}끼리, ${S}${josa(m, "topic")} ${S}끼리 계산해 보세요.`);
   }
   if (needsRegroup(q)) {
     if (q.kind === "add") {
-      hints.push(`${a.ml} mL ${calcSymbol(q.kind)} ${b.ml} mL처럼 mL끼리 더한 값이 1000 mL보다 크면, 1000 mL를 1 L로 바꾸어 L에 더해요.`);
+      hints.push(`${a.ml} ${S} ${calcSymbol(q.kind)} ${b.ml} ${S}처럼 ${S}끼리 더한 값이 1000 ${S}보다 크면, 1000 ${S}${josa(m, "obj")} 1 ${B}${josa(m, "to")} 바꾸어 ${B}에 더해요.`);
     } else {
-      hints.push(`${a.ml} mL에서 ${b.ml} mL를 뺄 수 없다면, 1 L를 1000 mL로 바꾸어 mL에 더한 뒤 빼 보세요.`);
+      hints.push(`${a.ml} ${S}에서 ${b.ml} ${S}${josa(m, "obj")} 뺄 수 없다면, 1 ${B}${josa(m, "obj")} 1000 ${S}${josa(m, "to")} 바꾸어 ${S}에 더한 뒤 빼 보세요.`);
     }
   } else {
-    hints.push(
-      q.kind === "add"
-        ? `L끼리: ${a.l} L + ${b.l} L, mL끼리: ${a.ml} mL + ${b.ml} mL를 각각 계산해요.`
-        : `L끼리: ${a.l} L − ${b.l} L, mL끼리: ${a.ml} mL − ${b.ml} mL를 각각 계산해요.`,
-    );
+    const op = q.kind === "add" ? "+" : "−";
+    hints.push(`${B}끼리: ${a.l} ${B} ${op} ${b.l} ${B}, ${S}끼리: ${a.ml} ${S} ${op} ${b.ml} ${S}${josa(m, "obj")} 각각 계산해요.`);
   }
   return hints;
 }

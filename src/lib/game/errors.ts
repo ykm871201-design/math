@@ -6,7 +6,7 @@ export type ErrorType = "correct" | "regroup" | "unit" | "operation" | "calc";
 export const ERROR_TYPE_LABEL: Record<ErrorType, string> = {
   correct: "정답",
   regroup: "받아올림·받아내림 실수",
-  unit: "L와 mL 단위 변환 실수",
+  unit: "단위 바꾸기 실수 (L↔mL, kg↔g)",
   operation: "덧셈·뺄셈 혼동",
   calc: "계산 실수",
 };

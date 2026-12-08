@@ -12,7 +12,9 @@ import { ExchangePicker } from "@/components/game/ExchangePicker";
 import { PotionCard } from "@/components/game/PotionCard";
 import { FullscreenButton, SoundButton, cx, toast } from "@/components/ui/kit";
 import { hintsFor, unlockedHintCount } from "@/lib/game/hints";
+import { DEFAULT_HAND_SIZE, MAX_HAND_SIZE, MIN_HAND_SIZE } from "@/lib/game/deck";
 import {
+  answerExchangeQuiz,
   answerSupply,
   canClaimMission,
   canOpenSupply,
@@ -31,17 +33,38 @@ import {
   type PCard,
   type PracticeState,
 } from "@/lib/game/practice";
-import { DIFFICULTY_LABEL, convertQuestionText, type Difficulty, type Step } from "@/lib/game/questions";
+import {
+  DIFFICULTY_LABEL,
+  MEASURE_SETTING_LABEL,
+  convertAnswerFormat,
+  convertMeasure,
+  convertQuestionText,
+  type Difficulty,
+  type MeasureSetting,
+  type Step,
+} from "@/lib/game/questions";
 import { secureRng } from "@/lib/game/random";
-import { formatVolume } from "@/lib/game/volume";
+import { MEASURE_LABEL, formatAmount, formatFor, formatVolume, josa, unitFact } from "@/lib/game/volume";
 import { play } from "@/lib/sound";
 import type { CardView } from "@/lib/types";
 
-const toView = (c: PCard): CardView => ({ id: c.id, text: formatVolume(c.value, c.format), protected: c.protected, value_ml: c.value });
+const toView = (c: PCard): CardView => ({ id: c.id, text: formatVolume(c.value, c.format), protected: c.protected, value_ml: c.value, format: c.format });
+
+interface Setup {
+  difficulty: Difficulty;
+  step: Step;
+  computers: number;
+  handSize: number;
+  measure: MeasureSetting;
+  exchangeQuiz: boolean;
+}
+
+const start = (x: Setup) =>
+  newPracticeGame(x.difficulty, secureRng, { step: x.step, computerCount: x.computers, handSize: x.handSize, measure: x.measure, exchangeQuiz: x.exchangeQuiz });
 
 export function PracticeGame() {
   const [s, setS] = useState<PracticeState | null>(null);
-  const [setup, setSetup] = useState<{ difficulty: Difficulty; step: Step; computers: number }>({ difficulty: "mixed", step: 100, computers: 3 });
+  const [setup, setSetup] = useState<Setup>({ difficulty: "mixed", step: 100, computers: 3, handSize: DEFAULT_HAND_SIZE, measure: "mixed", exchangeQuiz: true });
 
   if (!s) {
     return (
@@ -67,11 +90,35 @@ export function PracticeGame() {
               </button>
             ))}
           </div>
-          <h2 className="mb-1 text-xl">mL 단위</h2>
+          <h2 className="mb-1 text-xl">문제 종류</h2>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {(["volume", "weight", "mixed"] as MeasureSetting[]).map((m) => (
+              <button key={m} className={cx("btn btn-sm", setup.measure === m ? "btn-gold" : "btn-paper")} onClick={() => setSetup({ ...setup, measure: m })} aria-pressed={setup.measure === m}>
+                {MEASURE_SETTING_LABEL[m]}
+              </button>
+            ))}
+          </div>
+          <h2 className="mb-1 text-xl">모을 카드 수</h2>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {Array.from({ length: MAX_HAND_SIZE - MIN_HAND_SIZE + 1 }, (_, i) => MIN_HAND_SIZE + i).map((n) => (
+              <button key={n} className={cx("btn btn-sm w-16", setup.handSize === n ? "btn-gold" : "btn-paper")} onClick={() => setSetup({ ...setup, handSize: n })} aria-pressed={setup.handSize === n}>
+                {n}장
+              </button>
+            ))}
+          </div>
+          <h2 className="mb-1 text-xl">작은 단위 크기</h2>
           <div className="mb-3 flex gap-2">
             {([100, 10] as Step[]).map((st) => (
               <button key={st} className={cx("btn btn-sm", setup.step === st ? "btn-gold" : "btn-paper")} onClick={() => setSetup({ ...setup, step: st })} aria-pressed={setup.step === st}>
-                {st} mL 단위
+                {st} 단위
+              </button>
+            ))}
+          </div>
+          <h2 className="mb-1 text-xl">가위바위보에서 이기면</h2>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {([true, false] as const).map((on) => (
+              <button key={String(on)} className={cx("btn btn-sm", setup.exchangeQuiz === on ? "btn-gold" : "btn-paper")} onClick={() => setSetup({ ...setup, exchangeQuiz: on })} aria-pressed={setup.exchangeQuiz === on}>
+                {on ? "문제를 맞혀야 카드 가져가기" : "바로 카드 가져가기"}
               </button>
             ))}
           </div>
@@ -83,14 +130,14 @@ export function PracticeGame() {
               </button>
             ))}
           </div>
-          <button className="btn btn-green btn-lg w-full" onClick={() => setS(newPracticeGame(setup.difficulty, secureRng, setup.step, setup.computers))}>
+          <button className="btn btn-green btn-lg w-full" onClick={() => setS(start(setup))}>
             연습 시작!
           </button>
         </div>
       </main>
     );
   }
-  return <PracticeBoard s={s} setS={setS} restart={() => setS(newPracticeGame(s.difficulty, secureRng, s.step, s.computers.length))} quit={() => setS(null)} />;
+  return <PracticeBoard s={s} setS={setS} restart={() => setS(start({ ...setup, difficulty: s.difficulty, step: s.step, computers: s.computers.length, handSize: s.handSize, measure: s.measureSetting, exchangeQuiz: s.exchangeQuiz }))} quit={() => setS(null)} />;
 }
 
 function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f: PracticeState) => void; restart: () => void; quit: () => void }) {
@@ -125,10 +172,10 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
         <button className="btn btn-paper btn-sm" onClick={quit} aria-label="연습 그만하기">
           <ArrowLeft size={18} />
         </button>
-        <h1 className="font-display text-xl">혼자 연습하기 · {DIFFICULTY_LABEL[s.difficulty]}</h1>
+        <h1 className="truncate font-display text-lg sm:text-xl">혼자 연습하기 · {DIFFICULTY_LABEL[s.difficulty]}</h1>
         <div className="ml-auto flex gap-2">
-          <button className="btn btn-paper btn-sm" onClick={restart}>
-            <RotateCcw size={18} /> 새 문제
+          <button className="btn btn-paper btn-sm" onClick={restart} aria-label="새 문제">
+            <RotateCcw size={18} /> <span className="hidden sm:inline">새 문제</span>
           </button>
           <SoundButton />
           <FullscreenButton />
@@ -137,11 +184,11 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
       <main className="grid flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-[minmax(260px,300px)_1fr] xl:grid-cols-[300px_1fr_240px]">
         <section className="parchment flex flex-col gap-3 rounded-3xl p-3">
           <h2 className="text-xl">내 미션</h2>
-          <QuestionCard q={q} solved={solved} target={solved ? s.target : null} />
+          <QuestionCard q={q} solved={solved} target={solved ? s.target.value : null} />
           {!solved ? (
             <>
               <AnswerInput
-                format="lml"
+                format={formatFor(s.target.measure, false)}
                 onSubmit={(t) => {
                   const n = submitPracticeAnswer(s, t);
                   play(n.phase === "ready" ? "correct" : "wrong");
@@ -159,7 +206,8 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
             </>
           ) : (
             <p className="rounded-2xl bg-white/60 p-3 text-center font-display text-lg">
-              {formatVolume(s.target, "lml")}와 들이가 같은 카드 2장을 모아요!
+              {formatAmount(s.target.value, s.target.measure)}
+              {josa(s.target.measure, "and")} {MEASURE_LABEL[s.target.measure]}가 같은 카드 {s.handSize}장을 모아요!
             </p>
           )}
           <dl className="grid grid-cols-3 gap-1 text-center text-sm">
@@ -228,10 +276,40 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
                   onPick={(c) => {
                     play("rps");
                     const n = chooseRps(s, c, secureRng);
-                    play(n.phase === "won" ? "win" : n.phase === "lost" ? "lose" : "draw");
+                    play(n.phase === "won" || n.phase === "won_quiz" ? "win" : n.phase === "lost" ? "lose" : "draw");
                     update(n);
                   }}
                 />
+              </div>
+            )}
+            {s.phase === "won_quiz" && opp && s.exchangeQuestion && (
+              <div className="flex w-full max-w-xl flex-col items-center gap-3" data-testid="exchange-quiz">
+                {s.lastReveal && <RpsReveal mine={s.lastReveal.player} theirs={s.lastReveal.computer} outcome="win" compact />}
+                <p className="font-display text-xl">이겼어요! 문제를 맞히면 {opp.name}의 카드 1장을 가져올 수 있어요.</p>
+                <div className="flex gap-1" aria-label="아직 뒤집혀 있는 상대 카드">
+                  {opp.hand.map((c) => (
+                    <PotionCard key={c.id} card={{ hidden: true }} size="xs" />
+                  ))}
+                </div>
+                <p className="rounded-2xl bg-white/80 px-4 py-2 font-display text-2xl" data-testid="exchange-quiz-text">
+                  {convertQuestionText(s.exchangeQuestion)}
+                </p>
+                <AnswerInput
+                  format={convertAnswerFormat(s.exchangeQuestion.kind)}
+                  onSubmit={(t) => {
+                    const n = answerExchangeQuiz(s, t);
+                    play(n.phase === "won" ? "correct" : "wrong");
+                    update(n);
+                  }}
+                />
+                {s.exchangeQuizWrong > 0 && (
+                  <p className="text-sm text-wood">
+                    틀린 횟수 {s.exchangeQuizWrong}번 · {unitFact(convertMeasure(s.exchangeQuestion.kind))}예요.
+                  </p>
+                )}
+                <button className="btn btn-paper btn-sm" onClick={() => update(skipExchange(s, secureRng))}>
+                  이번에는 카드를 바꾸지 않을래요
+                </button>
               </div>
             )}
             {s.phase === "won" && opp && (
@@ -270,7 +348,7 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
                 <h3 className="flex items-center gap-2 font-display text-2xl"><Gift className="text-gold-dark" /> 보급 상자</h3>
                 <p className="rounded-2xl bg-white/80 px-4 py-2 font-display text-2xl">{convertQuestionText(s.supplyQuestion)}</p>
                 <AnswerInput
-                  format={s.supplyQuestion.kind === "to_ml" ? "ml" : "lml"}
+                  format={convertAnswerFormat(s.supplyQuestion.kind)}
                   onSubmit={(t) => {
                     const n = answerSupply(s, t, secureRng);
                     play(n.phase === "supply_pick" ? "correct" : "wrong");
@@ -298,11 +376,11 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
           </div>
           <section className="wood rounded-3xl px-3 pb-4 pt-2" aria-label="내 카드">
             <h2 className="mb-1 font-display text-lg text-parchment">내 물약 카드</h2>
-            <div className="flex justify-center gap-6">
+            <div className={cx("flex flex-wrap justify-center", s.hand.length > 3 ? "gap-x-2 gap-y-3" : "gap-6")}>
               <AnimatePresence initial={false}>
                 {s.hand.map((c) => (
                   <motion.div key={c.id} initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -30, opacity: 0 }} className="flex flex-col items-center gap-2">
-                    <PotionCard card={toView(c)} />
+                    <PotionCard card={toView(c)} size={s.hand.length > 3 ? "sm" : undefined} />
                     {solved && s.phase !== "complete" && (
                       <button className={cx("btn btn-sm", c.protected ? "btn-gold" : "btn-paper")} onClick={() => update(toggleProtect(s, c.id))}>
                         {c.protected ? <ShieldOff size={16} /> : <Shield size={16} />} {c.protected ? "보호 풀기" : "보호하기"}
@@ -312,7 +390,7 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
                 ))}
               </AnimatePresence>
             </div>
-            {canClaimMission(s) && <p className="mt-2 text-center text-sm text-parchment/80">같은 들이 카드가 모였는지 확인하고 「미션 완료!」를 눌러요.</p>}
+            {canClaimMission(s) && <p className="mt-2 text-center text-sm text-parchment/80">같은 카드 {s.handSize}장이 모였는지 확인하고 「미션 완료!」를 눌러요.</p>}
           </section>
         </section>
 
@@ -339,14 +417,14 @@ function SupplyPick({ s, update }: { s: PracticeState; update: (n: PracticeState
   const [give, setGive] = useState<string | null>(null);
   return (
     <div className="flex flex-col items-center gap-3">
-      <p className="font-display text-xl">세 카드 중 내 계산 결과와 들이가 같은 카드를 골라요.</p>
-      <div className="flex gap-3 pb-3">
+      <p className="font-display text-xl">세 카드 중 내 계산 결과와 {MEASURE_LABEL[s.target.measure]}가 같은 카드를 골라요.</p>
+      <div className="flex flex-wrap justify-center gap-3 pb-3">
         {s.supplyOffer.map((c) => (
           <PotionCard key={c.id} card={toView(c)} size="sm" selected={pick === c.id} mark={pick === c.id ? "take" : undefined} onClick={() => setPick(c.id)} />
         ))}
       </div>
       <p className="font-display">상자에 넣을 내 카드</p>
-      <div className="flex gap-3 pb-3">
+      <div className="flex flex-wrap justify-center gap-3 pb-3">
         {s.hand.map((c) => (
           <PotionCard key={c.id} card={toView(c)} size="sm" selected={give === c.id} mark={give === c.id ? "give" : undefined} disabled={c.protected} onClick={() => setGive(c.id)} />
         ))}

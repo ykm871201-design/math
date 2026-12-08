@@ -2,25 +2,26 @@
 import { createRoundDeal } from "./deck";
 import { secureRng, type Rng } from "./random";
 import type { RoomSettings } from "./settings";
+import type { VolumeFormat } from "./volume";
 
 export interface StartPayload {
   players: {
     player_id: string;
-    question: { kind: "add" | "sub"; a: number; b: number; aFormat: "lml" | "ml"; bFormat: "lml" | "ml"; level: string };
-    hand: { value: number; format: "lml" | "ml" }[];
+    question: { kind: "add" | "sub"; a: number; b: number; aFormat: VolumeFormat; bFormat: VolumeFormat; level: string };
+    hand: { value: number; format: VolumeFormat }[];
   }[];
-  reserve: { value: number; format: "lml" | "ml" }[];
+  reserve: { value: number; format: VolumeFormat }[];
 }
 
 export function buildStartPayload(
   players: { id: string; team_id?: string | null }[],
-  settings: Pick<RoomSettings, "difficulty" | "step">,
+  settings: Pick<RoomSettings, "difficulty" | "step"> & Partial<Pick<RoomSettings, "handSize" | "measure">>,
   rng: Rng = secureRng,
 ): StartPayload {
   const deal = createRoundDeal(
     players.map((p) => ({ id: p.id, teamId: p.team_id ?? null })),
     rng,
-    { difficulty: settings.difficulty, step: settings.step },
+    { difficulty: settings.difficulty, step: settings.step, handSize: settings.handSize, measure: settings.measure },
   );
   return {
     players: players.map((p) => {

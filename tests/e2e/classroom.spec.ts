@@ -105,7 +105,7 @@ test("개인 대결: 미션 완료 서버 확인, 교사 개인 메시지", asyn
   await answer(a, await readQuestion(a));
   await expect(a.getByRole("button", { name: /친구 만나기/ })).toBeVisible();
 
-  // 아직 같은 카드가 2장이 아니면 서버가 미션 완료를 거절한다 (또는 이미 2장이면 완료)
+  // 아직 같은 카드를 다 모으지 않았으면 서버가 미션 완료를 거절한다
   await a.getByRole("button", { name: /미션 완료/ }).click();
   await expect(a.getByText(/아직이에요!|산장에 도착했어요!/).first()).toBeVisible();
 

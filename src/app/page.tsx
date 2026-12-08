@@ -24,7 +24,7 @@ export default function Home() {
               <span className="text-gold">물약 대작전</span>
             </h1>
           </div>
-          <p className="parchment mt-4 rounded-full px-6 py-2 font-display text-xl text-wood-dark sm:text-2xl">들이가 같은 카드, 모아! 모아!</p>
+          <p className="parchment mt-4 rounded-full px-6 py-2 font-display text-xl text-wood-dark sm:text-2xl">양이 같은 카드, 모아! 모아!</p>
           <div className="relative mt-4 w-[min(92vw,460px)]">
             <Cabin className="w-full drop-shadow-xl" />
             <div className="absolute -bottom-2 left-0 flex w-full justify-between px-2">
@@ -36,7 +36,7 @@ export default function Home() {
             </div>
           </div>
           <p className="relative mt-6 max-w-md rounded-2xl bg-night-dark/70 px-4 py-2 text-sm text-parchment">
-            눈보라에 갇힌 숲속 친구들! 들이 계산으로 내 물약을 찾고, 같은 들이의 물약 카드 2장을 모아 산장으로 돌아가요.
+            눈보라에 갇힌 숲속 친구들! 들이(L·mL)와 무게(kg·g) 계산으로 내 물약을 찾고, 같은 양의 물약 카드를 모아 산장으로 돌아가요.
           </p>
         </section>
 

@@ -9,9 +9,9 @@ import { AnswerInput, QuestionCard } from "@/components/game/Calc";
 import { PotionCard } from "@/components/game/PotionCard";
 import { cx, toast } from "@/components/ui/kit";
 import { CHEERS } from "@/lib/game/characters";
-import { convertQuestionText, generateExtraMission, type ExtraMission } from "@/lib/game/questions";
+import { convertAnswerFormat, convertQuestionText, generateExtraMission, type ExtraMission } from "@/lib/game/questions";
 import { secureRng } from "@/lib/game/random";
-import { formatVolume } from "@/lib/game/volume";
+import { MEASURE_LABEL, bigFormat, formatVolume, josa, measureOf } from "@/lib/game/volume";
 import { play } from "@/lib/sound";
 import type { StudentView } from "@/lib/types";
 import type { Act } from "./StudentGame";
@@ -38,7 +38,7 @@ export function AfterMission({ v, act }: { v: StudentView; act: Act }) {
     if (correct) {
       play("correct");
       toast("정답! 멋져요!", "good");
-      setExtra(generateExtraMission(secureRng, "mixed", v.room.settings.step));
+      setExtra(generateExtraMission(secureRng, "mixed", v.room.settings.step, v.room.settings.measure ?? "volume"));
     } else {
       play("wrong");
       toast("다시 해 볼까요?", "bad");
@@ -72,7 +72,7 @@ export function AfterMission({ v, act }: { v: StudentView; act: Act }) {
           <Sparkle className="text-gold-dark" size={20} /> 추가 미션 (순위와 상관없어요) · 맞힌 문제 {s.extra_solved}
         </p>
         {!extra ? (
-          <button className="btn btn-gold" onClick={() => setExtra(generateExtraMission(secureRng, "mixed", v.room.settings.step))}>
+          <button className="btn btn-gold" onClick={() => setExtra(generateExtraMission(secureRng, "mixed", v.room.settings.step, v.room.settings.measure ?? "volume"))}>
             추가 미션 도전!
           </button>
         ) : (
@@ -88,7 +88,7 @@ export function ExtraView({ m, onAnswer }: { m: ExtraMission; onAnswer: (correct
     return (
       <div className="flex flex-col items-center gap-2">
         <p className="font-display text-xl">{convertQuestionText(m.q)}</p>
-        <AnswerInput key={m.q.value + m.q.kind} format={m.q.kind === "to_ml" ? "ml" : "lml"} onSubmit={(t) => onAnswer(t === m.answer)} />
+        <AnswerInput key={m.q.value + m.q.kind} format={convertAnswerFormat(m.q.kind)} onSubmit={(t) => onAnswer(t === m.answer)} />
       </div>
     );
   }
@@ -96,14 +96,16 @@ export function ExtraView({ m, onAnswer }: { m: ExtraMission; onAnswer: (correct
     return (
       <div className="flex flex-col items-center gap-2">
         <QuestionCard q={m.q} compact />
-        <AnswerInput key={m.q.a + "-" + m.q.b} format="lml" onSubmit={(t) => onAnswer(t === m.answer)} />
+        <AnswerInput key={m.q.a + "-" + m.q.b} format={bigFormat(measureOf(m.q.aFormat))} onSubmit={(t) => onAnswer(t === m.answer)} />
       </div>
     );
   }
+  const unit = measureOf(m.targetFormat);
   return (
     <div className="flex flex-col items-center gap-2">
       <p className="font-display text-xl">
-        <b>{formatVolume(m.target, m.targetFormat)}</b>와 들이가 같은 카드를 골라요.
+        <b>{formatVolume(m.target, m.targetFormat)}</b>
+        {josa(unit, "and")} {MEASURE_LABEL[unit]}가 같은 카드를 골라요.
       </p>
       <div className={cx("flex flex-wrap justify-center gap-2")}>
         {m.options.map((o, i) => (

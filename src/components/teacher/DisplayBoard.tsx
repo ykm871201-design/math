@@ -86,12 +86,13 @@ function LobbyBoard({ v }: { v: DisplayView }) {
 
 /** 모둠 대결: 눈길을 따라 산장으로 가는 경주판 */
 function TeamRace({ v }: { v: DisplayView }) {
+  const size = v.room.handSize ?? 2;
   const winner = v.round?.winner_team_id;
   const finished = v.round?.status === "finished";
   const rows = v.teams.map((t) => {
     const n = Math.max(1, t.members.length);
     const done = t.members.filter((m) => m.completed).length;
-    const progress = t.members.reduce((a, m) => a + (m.completed ? 1 : m.matching * 0.3), 0) / n;
+    const progress = t.members.reduce((a, m) => a + (m.completed ? 1 : (m.matching / size) * 0.6), 0) / n;
     return { ...t, done, n, progress: Math.min(1, progress) };
   });
   const ranked = [...rows].sort((a, b) => b.done / b.n - a.done / a.n);
@@ -168,8 +169,8 @@ function IndividualBoard({ v }: { v: DisplayView }) {
               </motion.div>
               <span className="w-full truncate text-center font-display text-2xl">{p.name}</span>
               <span className="mt-1 flex gap-1.5" aria-label={`같은 카드 ${p.matching}장`}>
-                {[0, 1].map((i) => (
-                  <span key={i} className={cx("h-3.5 w-9 rounded-full", i < p.matching ? "bg-leaf" : "bg-parchment-dark")} />
+                {Array.from({ length: v.room.handSize ?? 2 }, (_, i) => (
+                  <span key={i} className={cx("h-3.5 rounded-full", (v.room.handSize ?? 2) > 3 ? "w-5" : "w-9", i < p.matching ? "bg-leaf" : "bg-parchment-dark")} />
                 ))}
               </span>
             </li>
