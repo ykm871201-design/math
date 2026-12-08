@@ -1,26 +1,221 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@theme {
+  --color-wood: #805438;
+  --color-wood-dark: #493226;
+  --color-wood-light: #a8754f;
+  --color-parchment: #fff3dc;
+  --color-parchment-dark: #f3dfb8;
+  --color-gold: #e5b65a;
+  --color-gold-dark: #b88a2e;
+  --color-ice: #b8d9ed;
+  --color-ice-dark: #7fb0cf;
+  --color-night: #233d5b;
+  --color-night-dark: #172a40;
+  --color-leaf: #5aa876;
+  --color-leaf-dark: #3e7f55;
+  --color-berry: #c8553d;
+  --color-berry-dark: #94392a;
+  --breakpoint-tab: 68rem;
+  --font-display: "Jua", "Gowun Dodum", system-ui, sans-serif;
+  --font-body: "Gowun Dodum", "Jua", system-ui, sans-serif;
+  --animate-float: float 3.2s ease-in-out infinite;
+  --animate-glow: glow 1.6s ease-in-out infinite;
+  --animate-wiggle: wiggle 0.5s ease-in-out;
+  --animate-pop: pop 0.35s ease-out;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+  }
+  @keyframes glow {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(229, 182, 90, 0.55), 0 0 18px rgba(229, 182, 90, 0.45); }
+    50% { box-shadow: 0 0 0 4px rgba(229, 182, 90, 0.9), 0 0 30px rgba(229, 182, 90, 0.8); }
+  }
+  @keyframes wiggle {
+    0%, 100% { transform: rotate(0); }
+    25% { transform: rotate(-4deg); }
+    75% { transform: rotate(4deg); }
+  }
+  @keyframes pop {
+    0% { transform: scale(0.85); opacity: 0; }
+    70% { transform: scale(1.05); opacity: 1; }
+    100% { transform: scale(1); }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+html {
+  -webkit-text-size-adjust: 100%;
+  background: var(--color-night);
 }
+html[data-bigtext="1"] {
+  font-size: 112.5%;
+}
+body {
+  font-family: var(--font-body);
+  color: var(--color-wood-dark);
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.01em;
+}
+button, [role="button"] {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+:focus-visible {
+  outline: 3px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+/* ---------- 나무 판자 ---------- */
+.wood {
+  background-color: var(--color-wood);
+  background-image:
+    repeating-linear-gradient(176deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(183deg, rgba(0, 0, 0, 0.07) 0 1px, transparent 1px 17px),
+    linear-gradient(180deg, #8d5e3f, #74492f);
+  border: 3px solid var(--color-wood-dark);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), inset 0 -3px 0 rgba(0, 0, 0, 0.2), 0 6px 0 rgba(0, 0, 0, 0.25);
+  color: var(--color-parchment);
+}
+.wood-sign {
+  position: relative;
+  border-radius: 14px;
+  padding: 0.5rem 1.4rem;
+}
+.wood-sign::before, .wood-sign::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d9c3a0, #6b5038);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+.wood-sign::before { left: 8px; }
+.wood-sign::after { right: 8px; }
+
+/* ---------- 양피지 ---------- */
+.parchment {
+  background-color: var(--color-parchment);
+  background-image:
+    radial-gradient(ellipse at 20% 10%, rgba(255, 255, 255, 0.8), transparent 60%),
+    radial-gradient(ellipse at 90% 100%, rgba(229, 182, 90, 0.22), transparent 55%);
+  border: 3px solid var(--color-gold);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6), 0 6px 0 rgba(73, 50, 38, 0.35), 0 12px 24px rgba(0, 0, 0, 0.18);
+  color: var(--color-wood-dark);
+}
+
+/* ---------- 3D 버튼 ---------- */
+.btn {
+  --b: var(--color-gold);
+  --bd: var(--color-gold-dark);
+  --fg: var(--color-wood-dark);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  color: var(--fg);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--b) 80%, white), var(--b));
+  border: 3px solid var(--color-wood-dark);
+  border-radius: 16px;
+  padding: 0.6rem 1.2rem;
+  min-height: 48px;
+  box-shadow: 0 6px 0 var(--bd), 0 8px 14px rgba(0, 0, 0, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.55);
+  transform: translateY(0);
+  transition: transform 0.08s, box-shadow 0.08s, filter 0.15s;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) { filter: brightness(1.05); }
+.btn:active:not(:disabled) {
+  transform: translateY(5px);
+  box-shadow: 0 1px 0 var(--bd), 0 2px 4px rgba(0, 0, 0, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.4);
+}
+.btn:disabled { filter: grayscale(0.6) brightness(0.92); opacity: 0.65; cursor: not-allowed; }
+.btn-gold { --b: var(--color-gold); --bd: var(--color-gold-dark); --fg: var(--color-wood-dark); }
+.btn-green { --b: var(--color-leaf); --bd: var(--color-leaf-dark); --fg: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.3); }
+.btn-blue { --b: var(--color-ice); --bd: var(--color-ice-dark); --fg: var(--color-night); }
+.btn-night { --b: #3a5b80; --bd: var(--color-night-dark); --fg: #fff; }
+.btn-wood { --b: var(--color-wood-light); --bd: var(--color-wood-dark); --fg: var(--color-parchment); text-shadow: 0 1px 0 rgba(0,0,0,.3); }
+.btn-red { --b: #e07a5f; --bd: var(--color-berry-dark); --fg: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.3); }
+.btn-paper { --b: var(--color-parchment); --bd: #d8bf8f; --fg: var(--color-wood-dark); }
+.btn-sm { min-height: 38px; padding: 0.3rem 0.8rem; border-radius: 12px; font-size: 0.95rem; box-shadow: 0 4px 0 var(--bd), inset 0 2px 0 rgba(255,255,255,.5); }
+.btn-sm:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--bd); }
+.btn-lg { min-height: 64px; padding: 0.8rem 1.8rem; font-size: 1.35rem; border-radius: 20px; }
+
+/* 입력칸 */
+.field {
+  background: #fffaf0;
+  border: 3px solid var(--color-wood);
+  border-radius: 14px;
+  padding: 0.55rem 0.8rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--color-wood-dark);
+  box-shadow: inset 0 3px 0 rgba(73, 50, 38, 0.12);
+  min-height: 48px;
+}
+.field:focus { outline: none; border-color: var(--color-gold-dark); box-shadow: 0 0 0 4px rgba(229, 182, 90, 0.45), inset 0 3px 0 rgba(73,50,38,.12); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  border: 2px solid rgba(73, 50, 38, 0.35);
+}
+
+/* 눈 내리기 */
+.snowflake {
+  position: absolute;
+  top: -12px;
+  border-radius: 50%;
+  background: #fff;
+  pointer-events: none;
+  animation: snowfall linear infinite;
+}
+@keyframes snowfall {
+  0% { transform: translate3d(0, -10px, 0); }
+  100% { transform: translate3d(var(--drift, 20px), 105vh, 0); }
+}
+
+/* 랜턴 불빛 */
+.lantern-glow { animation: lanternFlicker 3s ease-in-out infinite; transform-origin: center; }
+@keyframes lanternFlicker {
+  0%, 100% { opacity: 0.85; }
+  45% { opacity: 1; }
+  60% { opacity: 0.75; }
+}
+
+/* 물약 액체 출렁임 */
+.potion-wave { animation: potionWave 2.6s ease-in-out infinite; }
+@keyframes potionWave {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-6px); }
+}
+
+/* 움직임 줄이기 */
+html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion="reduce"] .snowflake { display: none; }
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--color-wood) transparent; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.text-outline { text-shadow: 0 2px 0 var(--color-wood-dark), 2px 0 0 var(--color-wood-dark), -2px 0 0 var(--color-wood-dark), 0 -2px 0 var(--color-wood-dark), 0 4px 6px rgba(0,0,0,.35); }

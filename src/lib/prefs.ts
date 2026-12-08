@@ -1,0 +1,71 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+
+export interface Prefs {
+  sound: boolean; // 효과음 (기본: 꺼짐)
+  music: boolean; // 배경음악 (기본: 꺼짐)
+  motion: "system" | "reduce" | "full"; // 움직임 줄이기
+  bigText: boolean;
+}
+
+const KEY = "potion-prefs";
+const DEFAULT: Prefs = { sound: false, music: false, motion: "system", bigText: false };
+const listeners = new Set<() => void>();
+let cache: Prefs | null = null;
+
+function read(): Prefs {
+  if (cache) return cache;
+  try {
+    cache = { ...DEFAULT, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Prefs>) };
+  } catch {
+    cache = DEFAULT;
+  }
+  return cache;
+}
+
+export function getPrefs(): Prefs {
+  if (typeof window === "undefined") return DEFAULT;
+  return read();
+}
+
+export function setPrefs(patch: Partial<Prefs>) {
+  cache = { ...read(), ...patch };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cache));
+  } catch {
+    /* 저장 불가 환경 */
+  }
+  applyPrefsToDocument(cache);
+  listeners.forEach((l) => l());
+}
+
+export function applyPrefsToDocument(p: Prefs = getPrefs()) {
+  if (typeof document === "undefined") return;
+  const reduce = p.motion === "reduce" || (p.motion === "system" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  document.documentElement.dataset.motion = reduce ? "reduce" : "full";
+  document.documentElement.dataset.bigtext = p.bigText ? "1" : "0";
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function usePrefs(): Prefs {
+  return useSyncExternalStore(subscribe, getPrefs, () => DEFAULT);
+}
+
+export function useReducedMotion(): boolean {
+  const p = usePrefs();
+  const sys = useSyncExternalStore(
+    (l) => {
+      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      mq.addEventListener("change", l);
+      return () => mq.removeEventListener("change", l);
+    },
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => false,
+  );
+  return p.motion === "reduce" || (p.motion === "system" && sys);
+}

@@ -1,0 +1,317 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowLeftRight, Gift, PartyPopper, Search, Shield, ShieldOff, X } from "lucide-react";
+import { Animal } from "@/components/art/Animal";
+import { CountdownRing, Fighter, RpsPicker, RpsReveal } from "@/components/game/Battle";
+import { ExchangePicker } from "@/components/game/ExchangePicker";
+import { PotionCard } from "@/components/game/PotionCard";
+import { cx, toast } from "@/components/ui/kit";
+import { useCountdown, useDeadlineTick } from "@/lib/live";
+import { play } from "@/lib/sound";
+import type { RpsChoice } from "@/lib/game/rps";
+import type { StudentView } from "@/lib/types";
+import type { Act } from "./StudentGame";
+import { SupplyFlow } from "./SupplyFlow";
+import { AfterMission } from "./AfterMission";
+
+const RESULT_TEXT: Record<string, string> = {
+  timeout: "시간이 지나서 이번 대결은 취소됐어요.",
+  disconnected: "상대 친구의 연결이 끊겨서 대결이 끝났어요.",
+  teacher: "선생님이 대결을 정리했어요.",
+  kicked: "상대 친구가 게임에서 나갔어요.",
+  left: "상대 친구가 게임에서 나갔어요.",
+  round_end: "게임 시간이 끝났어요.",
+  skipped: "이번에는 카드를 바꾸지 않았어요.",
+  exchange_timeout: "카드를 고르는 시간이 지나 바꾸지 않았어요.",
+};
+
+export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; act: Act; serverNow: () => number; refresh: () => void }) {
+  const s = v.state!;
+  const m = v.match;
+  const [supplyOpen, setSupplyOpen] = useState(false);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const playing = v.round?.status === "playing";
+
+  // 마감 시각 지나면 서버 정비
+  useDeadlineTick(v.room.id, m?.status === "choosing" ? m.selection_deadline : m?.status === "exchange" ? m.exchange_deadline : null, serverNow, refresh);
+
+  const showMatch = m && !(m.status !== "choosing" && m.status !== "exchange" && dismissed === m.id);
+
+  return (
+    <section className="flex min-h-[400px] flex-col gap-3" aria-label="대결 공간">
+      <div className="parchment relative flex flex-1 flex-col items-center justify-center rounded-3xl p-3">
+        <ExchangeBanner v={v} />
+        {s.mission_completed ? (
+          <AfterMission v={v} act={act} />
+        ) : showMatch ? (
+          <MatchView v={v} act={act} serverNow={serverNow} onDismiss={() => setDismissed(m!.id)} />
+        ) : s.phase === "searching" ? (
+          <Searching v={v} act={act} serverNow={serverNow} />
+        ) : s.phase === "away" ? (
+          <p className="font-display text-2xl">다시 연결하는 중이에요…</p>
+        ) : !s.question_completed ? (
+          <div className="flex flex-col items-center gap-2 text-center">
+            <Animal id={v.me.avatar} size={120} mood="normal" />
+            <p className="font-display text-2xl">먼저 계산 카드를 풀어 볼까요?</p>
+            <p className="text-wood">답을 맞히면 친구를 만나 카드를 바꿀 수 있어요.</p>
+          </div>
+        ) : (
+          <Idle v={v} act={act} onSupply={() => setSupplyOpen(true)} disabled={!playing} />
+        )}
+      </div>
+      <HandArea v={v} act={act} />
+      <SupplyFlow v={v} act={act} open={supplyOpen || !!s.offer} onClose={() => setSupplyOpen(false)} />
+    </section>
+  );
+}
+
+function Idle({ v, act, onSupply, disabled }: { v: StudentView; act: Act; onSupply: () => void; disabled: boolean }) {
+  const s = v.state!;
+  const [busy, setBusy] = useState(false);
+  const complete = s.target_ml != null && s.hand.length === 2 && s.hand.every((c) => c.value_ml === s.target_ml);
+  const findFriend = async () => {
+    setBusy(true);
+    play("search");
+    await act("request_match");
+    setBusy(false);
+  };
+  const claim = async () => {
+    setBusy(true);
+    const r = await act<{ ok: boolean; code?: string; matching?: number }>("claim_mission");
+    if (r && !r.ok) {
+      play("wrong");
+      toast(`아직이에요! 내 들이와 같은 카드가 ${r.matching ?? 0}장이에요. 2장을 모아야 해요.`, "bad");
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-col items-center gap-4 text-center">
+      <Animal id={v.me.avatar} size={110} mood="happy" className="animate-float" />
+      <button className="btn btn-gold btn-lg min-w-64" onClick={findFriend} disabled={busy || disabled}>
+        <Search /> 친구 만나기
+      </button>
+      <div className="flex flex-wrap justify-center gap-3">
+        <button className={cx("btn btn-green", complete && v.room.settings.showMatchHints && "animate-glow")} onClick={claim} disabled={busy || disabled}>
+          <PartyPopper size={22} /> 미션 완료!
+        </button>
+        {v.room.settings.supplyEnabled && (
+          <button className={cx("btn btn-blue", s.supply.eligible && "animate-glow")} onClick={onSupply} disabled={!s.supply.eligible || disabled}>
+            <Gift size={22} /> 보급 상자 {s.supply.eligible ? "열기" : ""}
+          </button>
+        )}
+      </div>
+      {v.room.settings.supplyEnabled && !s.supply.eligible && s.supply.remaining > 0 && (
+        <p className="text-sm text-wood">여러 번 지거나 오래 카드를 못 바꾸면 보급 상자가 열려요. (남은 횟수 {s.supply.remaining})</p>
+      )}
+    </div>
+  );
+}
+
+function Searching({ v, act, serverNow }: { v: StudentView; act: Act; serverNow: () => number }) {
+  const since = v.state!.searching_since;
+  const [, setT] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setT((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const secs = since ? Math.max(0, Math.floor((serverNow() - Date.parse(since)) / 1000)) : 0;
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <div className="relative h-36 w-36">
+        <motion.div className="absolute inset-0 rounded-full border-4 border-dashed border-gold" animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 6, ease: "linear" }} />
+        <div className="absolute inset-3 flex items-center justify-center">
+          <Animal id={v.me.avatar} size={100} mood="wow" />
+        </div>
+      </div>
+      <p className="font-display text-2xl">함께 대결할 친구를 찾고 있어요…</p>
+      <p className="text-wood">{secs < 8 ? "잠깐만 기다려요!" : "친구가 없으면 컴퓨터 동물 친구가 와요."}</p>
+      <button className="btn btn-paper" onClick={() => void act("cancel_search")}>
+        <X size={20} /> 그만 찾기
+      </button>
+    </div>
+  );
+}
+
+function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act; serverNow: () => number; onDismiss: () => void }) {
+  const m = v.match!;
+  const s = v.state!;
+  const [busy, setBusy] = useState(false);
+  const selLeft = useCountdown(m.status === "choosing" ? m.selection_deadline : null, serverNow, v.round?.status === "paused" ? v.round.paused_at : null);
+  const exLeft = useCountdown(m.status === "exchange" ? m.exchange_deadline : null, serverNow, v.round?.status === "paused" ? v.round.paused_at : null);
+  const lastTick = useRef<number | null>(null);
+  useEffect(() => {
+    if (selLeft != null && selLeft <= 3 && selLeft > 0 && lastTick.current !== selLeft) play("tick");
+    lastTick.current = selLeft;
+  }, [selLeft]);
+
+  const opp = m.opponent;
+  const reveal = m.last_reveal;
+  const revealOutcome = reveal ? (reveal.outcome === "draw" ? "draw" : (reveal.outcome === m.side) ? "win" : "lose") : null;
+  const myMood = m.status === "exchange" || m.status === "finished" ? (m.i_won ? "happy" : "sad") : "normal";
+  const oppMood = m.status === "exchange" || m.status === "finished" ? (m.i_won ? "sad" : "happy") : "normal";
+
+  const choose = async (c: RpsChoice) => {
+    if (busy || m.my_choice) return;
+    setBusy(true);
+    play("rps");
+    await act("submit_choice", { p_match_id: m.id, p_rps_round: m.rps_round, p_choice: c });
+    setBusy(false);
+  };
+
+  return (
+    <div className="flex w-full flex-col items-center gap-3">
+      <div className={cx("w-full items-center justify-center gap-4 sm:gap-8", m.status === "exchange" && m.i_won ? "hidden" : "flex")}>
+        <Fighter avatar={v.me.avatar} name="나" side="left" mood={myMood} />
+        <div className="font-display text-4xl text-berry">VS</div>
+        {m.status === "choosing" && (
+          <div className="order-[99] flex gap-1" aria-label="상대의 뒤집힌 카드">
+            {opp.cards.map((c, i) => (
+              <PotionCard key={i} card={{ hidden: true, protected: c.protected }} size="xs" />
+            ))}
+          </div>
+        )}
+        <Fighter
+          avatar={opp.avatar}
+          name={opp.name}
+          sub={opp.is_computer ? "컴퓨터 친구" : opp.team?.name}
+          side="right"
+          mood={oppMood}
+          badge={!opp.is_computer && opp.online === false ? <span className="chip bg-parchment text-xs">연결 끊김</span> : undefined}
+        />
+      </div>
+
+      {m.status === "choosing" && (
+        <>
+          {reveal && reveal.outcome === "draw" && reveal.round === m.rps_round - 1 && (
+            <RpsReveal mine={reveal.mine} theirs={reveal.theirs} outcome="draw" auto={reveal.my_auto} />
+          )}
+          <div className="flex items-center gap-3">
+            <CountdownRing seconds={selLeft} total={v.room.settings.rpsSeconds} />
+            <p className="font-display text-xl">
+              {m.my_choice ? (m.opponent_chosen ? "결과를 확인하는 중…" : "상대가 고르기를 기다리는 중…") : "가위·바위·보 중 하나를 골라요!"}
+            </p>
+          </div>
+          <RpsPicker value={m.my_choice} onPick={choose} disabled={!!m.my_choice || busy || v.round?.status !== "playing"} />
+          {!m.my_choice && <p className="text-sm text-wood">시간 안에 고르지 않으면 자동으로 골라져요.</p>}
+        </>
+      )}
+
+      {m.status === "exchange" && reveal && revealOutcome && <RpsReveal mine={reveal.mine} theirs={reveal.theirs} outcome={revealOutcome} auto={reveal.my_auto} compact={m.i_won} />}
+
+      {m.status === "exchange" && m.i_won && (
+        <ExchangePicker
+          oppName={opp.name}
+          oppCards={opp.cards}
+          myCards={s.hand}
+          seconds={exLeft}
+          total={v.room.settings.exchangeSeconds}
+          busy={busy}
+          onConfirm={async (take, give) => {
+            setBusy(true);
+            await act("exchange_cards", { p_match_id: m.id, p_take_card: take, p_give_card: give, p_request_id: crypto.randomUUID() });
+            setBusy(false);
+          }}
+          onSkip={async () => {
+            setBusy(true);
+            await act("skip_exchange", { p_match_id: m.id });
+            setBusy(false);
+          }}
+        />
+      )}
+      {m.status === "exchange" && !m.i_won && (
+        <div className="flex items-center gap-3 rounded-2xl bg-white/60 p-3">
+          <CountdownRing seconds={exLeft} total={v.room.settings.exchangeSeconds} />
+          <p className="font-display text-xl">{opp.name}가 카드를 고르고 있어요. 보호한 카드는 가져갈 수 없어요!</p>
+        </div>
+      )}
+
+      {(m.status === "finished" || m.status === "cancelled") && (
+        <div className="flex flex-col items-center gap-2 text-center">
+          {reveal && revealOutcome && revealOutcome !== "draw" && m.status === "finished" && (
+            <RpsReveal mine={reveal.mine} theirs={reveal.theirs} outcome={revealOutcome} auto={reveal.my_auto} />
+          )}
+          <p className="font-display text-xl">
+            {m.result === "exchanged" || m.result === "computer_exchanged"
+              ? "카드를 바꿨어요! 아래에서 내 카드를 확인해요."
+              : RESULT_TEXT[m.result ?? ""] ?? "대결이 끝났어요."}
+          </p>
+          <button className="btn btn-gold" onClick={onDismiss}>
+            확인
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HandArea({ v, act }: { v: StudentView; act: Act }) {
+  const s = v.state!;
+  const canProtect = v.room.settings.protectEnabled && s.question_completed && !s.mission_completed && s.phase !== "in_match";
+  return (
+    <section className="wood rounded-3xl px-3 pb-4 pt-2" aria-label="내 카드">
+      <div className="mb-1 flex items-center justify-between">
+        <h2 className="font-display text-lg text-parchment">내 물약 카드</h2>
+        {v.room.settings.protectEnabled && <span className="text-sm text-parchment/80">들이가 같은 카드 1장을 보호할 수 있어요</span>}
+      </div>
+      <div className="flex items-end justify-center gap-6">
+        <AnimatePresence initial={false}>
+          {s.hand.map((c) => (
+            <motion.div key={c.id} initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -40, opacity: 0 }} className="flex flex-col items-center gap-2">
+              <PotionCard card={c} size="md" />
+              {canProtect && (
+                <button
+                  className={cx("btn btn-sm", c.protected ? "btn-gold" : "btn-paper")}
+                  onClick={() => void act("set_protect", { p_card_id: c.id, p_protect: !c.protected })}
+                  aria-pressed={c.protected}
+                >
+                  {c.protected ? <ShieldOff size={16} /> : <Shield size={16} />}
+                  {c.protected ? "보호 풀기" : "보호하기"}
+                </button>
+              )}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </section>
+  );
+}
+
+/** 카드를 주고받은 직후 알려 주기 */
+function ExchangeBanner({ v }: { v: StudentView }) {
+  const ex = v.state?.last_exchange;
+  const [shownId, setShownId] = useState<string | null>(null);
+  const fresh = ex && Date.parse(v.server_now) - Date.parse(ex.at) < 9000 && shownId !== ex.id;
+  useEffect(() => {
+    if (!fresh || !ex) return;
+    const t = setTimeout(() => setShownId(ex.id), 5000);
+    return () => clearTimeout(t);
+  }, [fresh, ex]);
+  return (
+    <AnimatePresence>
+      {fresh && ex && (
+        <motion.div
+          className="absolute inset-x-3 top-3 z-10 flex items-center justify-center gap-3 rounded-2xl border-[3px] border-leaf-dark bg-[#eaf6ee] p-2 shadow-lg"
+          initial={{ y: -30, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: -30, opacity: 0 }}
+          onClick={() => setShownId(ex.id)}
+        >
+          <div className="text-center">
+            <div className="text-xs font-bold text-berry-dark">보낸 카드</div>
+            <PotionCard card={ex.gave} size="sm" />
+          </div>
+          <motion.div animate={{ x: [0, 6, -6, 0] }} transition={{ repeat: 2, duration: 0.6 }}>
+            <ArrowLeftRight className="text-leaf-dark" size={32} />
+          </motion.div>
+          <div className="text-center">
+            <div className="text-xs font-bold text-leaf-dark">받은 카드</div>
+            <PotionCard card={ex.got} size="sm" />
+          </div>
+          <div className="hidden font-display text-lg sm:block">{ex.kind === "supply" ? "보급 상자에서 바꿨어요!" : "카드를 바꿨어요!"}</div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
