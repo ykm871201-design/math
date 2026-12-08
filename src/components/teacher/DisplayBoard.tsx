@@ -160,16 +160,16 @@ function IndividualBoard({ v }: { v: DisplayView }) {
     <div className="flex flex-1 gap-4">
       <div className="parchment flex flex-1 flex-col rounded-3xl p-4">
         <h2 className="mb-2 text-3xl">눈길을 걷는 친구들 ({walking.length}명)</h2>
-        <ul className="flex flex-wrap gap-3">
+        <ul className="grid flex-1 content-start gap-x-3 gap-y-5" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${walking.length > 20 ? 120 : 150}px, 1fr))` }}>
           {walking.map((p) => (
-            <li key={p.id} className="flex w-24 flex-col items-center">
-              <motion.div animate={{ y: [0, -4, 0] }} transition={{ repeat: Infinity, duration: 2 + (p.name.length % 3) * 0.3 }}>
-                <Animal id={p.avatar} size={72} />
+            <li key={p.id} className="flex flex-col items-center">
+              <motion.div animate={{ y: [0, -5, 0] }} transition={{ repeat: Infinity, duration: 2 + (p.name.length % 3) * 0.3 }}>
+                <Animal id={p.avatar} size={walking.length > 20 ? 88 : 112} />
               </motion.div>
-              <span className="w-full truncate text-center font-display">{p.name}</span>
-              <span className="flex gap-1">
+              <span className="w-full truncate text-center font-display text-2xl">{p.name}</span>
+              <span className="mt-1 flex gap-1.5" aria-label={`같은 카드 ${p.matching}장`}>
                 {[0, 1].map((i) => (
-                  <span key={i} className={cx("h-2.5 w-6 rounded-full", i < p.matching ? "bg-leaf" : "bg-parchment-dark")} />
+                  <span key={i} className={cx("h-3.5 w-9 rounded-full", i < p.matching ? "bg-leaf" : "bg-parchment-dark")} />
                 ))}
               </span>
             </li>

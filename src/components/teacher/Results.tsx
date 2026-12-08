@@ -11,13 +11,7 @@ import { rankIndividuals, rankTeams } from "@/lib/game/ranking";
 import { formatVolume } from "@/lib/game/volume";
 import { GameError, rpc } from "@/lib/supabase/rpc";
 import type { ResultsView, TeacherView } from "@/lib/types";
-
-/** "1 L 800 mL" / "1800 mL" / "3 L" → mL */
-export function parseVolumeText(t: string): number | null {
-  const m = t.match(/^(?:(\d+)\s*L)?\s*(?:(\d+)\s*mL)?$/);
-  if (!m || (!m[1] && !m[2])) return null;
-  return Number(m[1] ?? 0) * 1000 + Number(m[2] ?? 0);
-}
+import { parseVolumeText, toCsv } from "@/lib/csv";
 
 const LEVEL: Record<string, string> = { easy: "쉬움", normal: "보통", hard: "어려움" };
 
@@ -290,15 +284,6 @@ function Box({ label, value }: { label: string; value: string | number }) {
       <div className="font-display text-2xl">{value}</div>
     </div>
   );
-}
-
-/** UTF-8 BOM을 붙여 엑셀에서 한글이 깨지지 않게 한다. */
-export function toCsv(rows: (string | number)[][]): string {
-  const esc = (v: string | number) => {
-    const s = String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return "﻿" + rows.map((r) => r.map(esc).join(",")).join("\r\n");
 }
 
 function downloadCsv(name: string, rows: (string | number)[][]) {

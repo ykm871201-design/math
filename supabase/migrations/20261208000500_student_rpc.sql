@@ -294,7 +294,7 @@ begin
   return jsonb_build_object(
     'server_now', now(),
     'room', jsonb_build_object('id', r.id, 'code', r.room_code, 'name', r.room_name, 'mode', r.game_mode, 'status', r.status,
-      'announcement', r.announcement,
+      'announcement', r.announcement->>'text',
       'settings', jsonb_build_object(
         'answerFormat', r.settings->'answerFormat', 'hintsEnabled', r.settings->'hintsEnabled', 'protectEnabled', r.settings->'protectEnabled',
         'supplyEnabled', r.settings->'supplyEnabled', 'showRanking', r.settings->'showRanking', 'showMatchHints', r.settings->'showMatchHints',
@@ -303,7 +303,7 @@ begin
     'round', case when g.id is null then null else jsonb_build_object('id', g.id, 'no', g.round_no, 'status', g.status, 'started_at', g.started_at,
       'ends_at', g.ends_at, 'paused_at', g.paused_at, 'finished_at', g.finished_at, 'finish_reason', g.finish_reason) end,
     'me', jsonb_build_object('id', p.id, 'name', p.name, 'student_number', p.student_number, 'avatar', p.avatar, 'team_id', p.team_id,
-      'teacher_message', p.teacher_message),
+      'teacher_message', p.teacher_message->>'text'),
     'team', v_team,
     'state', v_state,
     'match', v_match,

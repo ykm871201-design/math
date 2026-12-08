@@ -31,7 +31,20 @@ export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; ac
   const s = v.state!;
   const m = v.match;
   const [supplyOpen, setSupplyOpen] = useState(false);
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  // 확인한 대결 결과는 새로고침해도 다시 띄우지 않는다
+  const [dismissed, setDismissedState] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem("potion-dismissed-match");
+    } catch {
+      return null;
+    }
+  });
+  const setDismissed = (id: string) => {
+    setDismissedState(id);
+    try {
+      sessionStorage.setItem("potion-dismissed-match", id);
+    } catch {}
+  };
   const playing = v.round?.status === "playing";
 
   // 마감 시각 지나면 서버 정비

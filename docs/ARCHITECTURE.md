@@ -1,0 +1,72 @@
+# 구조와 설계
+
+## 큰 그림
+
+```
+ 학생 태블릿 ─┐                         ┌─ Postgres (게임 상태 · 규칙 · 판정)
+ 교사 화면   ─┼─ Next.js (Vercel) ──────┤   SECURITY DEFINER RPC + RLS
+ 전자칠판    ─┘   정적·부분 사전 렌더링   └─ Realtime (신호 표 변경 알림)
+                  클라이언트 → Supabase 직접 호출 (publishable 키 + 익명 로그인)
+```
+
+- **서버 권위(authoritative server)**: 정답 판정, 짝 찾기, 가위바위보 판정, 카드 교환, 보호, 보급 상자, 미션 완료, 순위는 모두 Postgres 함수 안에서 트랜잭션으로 처리합니다. 클라이언트는 "무엇을 하고 싶은지"만 보냅니다.
+- **정보 숨김**: 학생 화면용 함수(`student_view`)는 자기 카드와, 대결 중 이긴 학생에게 필요한 상대 카드만 돌려줍니다. 다른 학생의 답·카드 값은 학생 기기로 내려가지 않습니다. 전자칠판에도 카드 값은 없습니다.
+- **Next.js 서버 비밀 없음**: 앱은 공개 가능한 두 값(URL, publishable 키)만 씁니다. service_role 키는 필요 없습니다.
+
+## 데이터베이스 (supabase/migrations)
+
+| 파일 | 내용 |
+| --- | --- |
+| `…000100_schema.sql` | 표 |
+| `…000200_security.sql` | RLS 켜기, 기본 권한 회수, 신호 표 읽기 정책, Realtime 발행 |
+| `…000300_helpers.sql` | 공통 함수(오류, 설정 정리, 난수, 신호 올리기, 접속 판단) |
+| `…000400_game_core.sql` | 덱·문제 생성 검증, 짝 찾기, 가위바위보 판정, 교환, 시간 초과 처리(`tick`), 순위 |
+| `…000500_student_rpc.sql` | 학생 함수 (`peek_room`, `join_room`, `student_view`, `submit_answer`, `request_match`, `submit_choice`, `exchange_cards`, `set_protect`, `claim_mission`, 보급 상자, 응원, 추가 미션, `heartbeat` …) |
+| `…000600_teacher_rpc.sql` | 교사 함수 (`create_room`, `claim_room`, `teacher_view`, 모둠 짜기, `start_round`, 멈춤/재개/시간 추가/끝내기, 공지, 학생별 도움, 내보내기, `display_view`, `results_view`, 정리) |
+| `…000700_dev_and_grants.sql` | 개발·테스트 도구(가상 학생, 자동 진행, 무결성 검사)와 함수 실행 권한 정리 |
+
+### 주요 표
+
+| 표 | 설명 |
+| --- | --- |
+| `rooms` | 게임방: 6자리 코드, 교사(익명 사용자 id), 관리 키 해시(SHA-256), 방식, 설정(JSON), 상태, 공지, 보관 기한(14일) |
+| `teams` | 모둠 |
+| `players` | 학생(익명 사용자 id와 연결), 이름·번호·동물, 모둠, 마지막 접속 시각, 개인 메시지 |
+| `game_rounds` | 한 판: 시작·끝 시각, 멈춘 시각, 끝난 이유 |
+| `player_round_states` | 학생별 판 상태: 목표 들이, 단계(idle/searching/in_match/done/away), 승패, 교환 수, 보급 상자 |
+| `questions` / `question_attempts` | 계산 카드와 제출 기록(오답 유형 분류 포함) |
+| `cards` | 물약 카드: 값(mL), 표기, 위치(hand/computer/supply/…), 주인, 보호 여부 |
+| `matches` / `match_choices` / `exchanges` | 대결, 가위바위보 선택, 교환 기록 (요청 id로 중복 방지) |
+| `supply_offers` | 보급 상자 |
+| `game_events` | 기록(응원, 교환, 도착 등) |
+| `rate_limits` | 함수 호출 횟수 제한 |
+| `room_signals` / `room_activity` / `player_signals` | 실시간 알림용 버전 번호만 담는 작은 표 |
+
+### 보안
+
+- 모든 표에 RLS를 켜고 `anon`/`authenticated`의 표 권한을 **모두 회수**했습니다. 표를 직접 읽거나 쓸 수 없습니다.
+- 예외는 세 신호 표의 `select`뿐이며, 정책으로 "그 방의 학생/교사" 또는 "나 자신"만 읽을 수 있습니다. 신호 표에는 버전 번호만 있습니다.
+- 모든 동작은 `SECURITY DEFINER` 함수를 거치며, 함수 안에서 `auth.uid()`로 학생/교사 자격을 확인합니다(`_my_player`, `_teacher_room`).
+- 이름 길이·중복, 설정 범위, 덱 규칙, 참여 코드 조회·입장·하트비트 횟수 제한을 서버에서 검사합니다.
+- 관리 키는 해시로만 저장되고, 다른 기기에서 방을 가져올 때(`claim_room`) 비교합니다.
+- 개발 도구 함수는 `dev_mode`로 만든 방의 교사만 쓸 수 있습니다. `cleanup_expired_rooms`는 앱 사용자에게 실행 권한이 없습니다.
+
+## 실시간 동기화 (`src/lib/live.ts`)
+
+1. 상태를 바꾸는 함수는 마지막에 해당 신호 표의 `version`을 올립니다(방 전체 / 교사용 활동 / 특정 학생).
+2. 클라이언트는 Realtime `postgres_changes`로 신호 표를 구독하고, 알림이 오면 **화면 함수(`student_view` 등)를 다시 불러옵니다**(60ms 묶음, 동시 요청 합치기).
+3. 알림을 놓쳐도 되도록: 학생은 `heartbeat`가 버전을 돌려줘 비교하고, 화면 함수는 몇 초마다 다시 불러오며, 탭이 다시 보이거나 인터넷이 돌아오면 즉시 새로 고칩니다.
+4. 모든 화면 함수는 `server_now`를 돌려주고, 클라이언트는 기기 시계와의 차이를 보정해 남은 시간을 그립니다.
+5. 마감 시각(가위바위보, 교환, 게임 끝)이 지나면 클라이언트가 `tick`을 부르고, 서버가 자동 선택·건너뛰기·판 종료를 처리합니다. 서버는 다른 함수가 불릴 때도 마감을 확인하므로 한 기기가 꺼져도 게임이 멈추지 않습니다.
+
+## 게임 시작 흐름
+
+교사 화면이 `buildStartPayload`(src/lib/game/startPayload.ts)로 학생별 문제와 카드 덱을 만들고, `start_round`가 서버에서 **모든 규칙을 다시 검증**한 뒤 저장합니다
+(문제 형식과 단위 칸, 답의 범위, 학생마다 카드 2장, 처음부터 미션이 완성된 학생이 없음, 카드 값 범위 등). 그사이 학생이 들어오거나 나가면 `PLAYERS_CHANGED`로 거절되고 화면이 한 번 다시 시도합니다.
+
+## 프런트엔드
+
+- Next.js 16 App Router, `cacheComponents` 사용. 동적 화면은 서버 컴포넌트가 `<Suspense>` 안에 클라이언트 컴포넌트를 둡니다.
+- 디자인 토큰은 `src/app/globals.css`의 Tailwind `@theme` (나무색 #805438·#493226, 양피지 #FFF3DC, 금색 #E5B65A, 얼음 #B8D9ED, 밤하늘 #233D5B, 잎 #5AA876).
+- 움직임 줄이기: 기기 설정 또는 앱 설정에 따라 CSS 애니메이션과 Motion 애니메이션을 모두 줄입니다.
+- 소리: Web Audio로 합성, 기본 꺼짐, 첫 터치 후에만 재생, 교사가 잠글 수 있음.

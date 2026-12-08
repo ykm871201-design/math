@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { applyPrefsToDocument } from "@/lib/prefs";
+import { MotionConfig } from "motion/react";
+import { applyPrefsToDocument, usePrefs } from "@/lib/prefs";
 import { installAudioUnlock } from "@/lib/sound";
 import { Toaster } from "./kit";
 
@@ -12,4 +13,11 @@ export function AppEffects() {
     installAudioUnlock();
   }, []);
   return <Toaster />;
+}
+
+/** 설정의 '움직임 줄이기'를 motion 애니메이션에도 적용 */
+export function MotionPrefs({ children }: { children: React.ReactNode }) {
+  const prefs = usePrefs();
+  const mode = prefs.motion === "reduce" ? "always" : prefs.motion === "full" ? "never" : "user";
+  return <MotionConfig reducedMotion={mode}>{children}</MotionConfig>;
 }

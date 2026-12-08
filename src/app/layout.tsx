@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource/jua/index.css";
 import "@fontsource/gowun-dodum/index.css";
 import "./globals.css";
-import { AppEffects } from "@/components/ui/AppEffects";
+import { AppEffects, MotionPrefs } from "@/components/ui/AppEffects";
 
 export const metadata: Metadata = {
   title: "눈보라 산장의 물약 대작전",
@@ -20,7 +20,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className="h-full antialiased" suppressHydrationWarning>
       <body className="min-h-full">
-        {children}
+        <MotionPrefs>{children}</MotionPrefs>
         <AppEffects />
       </body>
     </html>

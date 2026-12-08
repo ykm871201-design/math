@@ -499,7 +499,7 @@ begin
   return jsonb_build_object(
     'server_now', now(),
     'room', jsonb_build_object('id', r.id, 'code', r.room_code, 'name', r.room_name, 'mode', r.game_mode, 'status', r.status,
-              'settings', r.settings, 'announcement', r.announcement, 'dev_mode', r.dev_mode, 'created_at', r.created_at, 'expires_at', r.expires_at),
+              'settings', r.settings, 'announcement', r.announcement->>'text', 'dev_mode', r.dev_mode, 'created_at', r.created_at, 'expires_at', r.expires_at),
     'round', case when g.id is null then null else to_jsonb(g) end,
     'rounds', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'no', x.round_no, 'status', x.status, 'started_at', x.started_at, 'finished_at', x.finished_at) order by x.round_no desc)
                           from public.game_rounds x where x.room_id = r.id), '[]'::jsonb),
@@ -509,7 +509,7 @@ begin
       select jsonb_agg(jsonb_build_object(
         'id', p.id, 'name', p.name, 'student_number', p.student_number, 'avatar', p.avatar, 'team_id', p.team_id,
         'is_bot', p.is_bot, 'dev_offline', p.dev_offline, 'online', public._is_online(p), 'last_seen_at', p.last_seen_at, 'joined_at', p.joined_at,
-        'teacher_message', p.teacher_message,
+        'teacher_message', p.teacher_message->>'text',
         'state', case when s.id is null then null else jsonb_build_object(
           'question', q.question_text, 'answer_ml', q.answer_ml, 'target_ml', s.target_ml,
           'question_completed', s.question_completed, 'question_completed_at', s.question_completed_at,
@@ -555,7 +555,7 @@ begin
   return jsonb_build_object(
     'server_now', now(),
     'room', jsonb_build_object('id', r.id, 'code', r.room_code, 'name', r.room_name, 'mode', r.game_mode, 'status', r.status,
-              'announcement', r.announcement, 'showRanking', v_rank, 'teamWinRule', r.settings->'teamWinRule'),
+              'announcement', r.announcement->>'text', 'showRanking', v_rank, 'teamWinRule', r.settings->'teamWinRule'),
     'round', case when g.id is null then null else jsonb_build_object('id', g.id, 'no', g.round_no, 'status', g.status, 'started_at', g.started_at,
               'ends_at', g.ends_at, 'paused_at', g.paused_at, 'finished_at', g.finished_at, 'winner_team_id', g.winner_team_id) end,
     'teams', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'avatar', t.avatar, 'color', t.color,

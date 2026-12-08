@@ -204,7 +204,7 @@ export function ConfigMissing() {
         <code className="rounded bg-parchment-dark px-1">NEXT_PUBLIC_SUPABASE_URL</code>,{" "}
         <code className="rounded bg-parchment-dark px-1">NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code>
       </p>
-      <p className="text-sm text-wood">README의 「Supabase 연결」을 확인해 주세요. 혼자 연습하기는 설정 없이도 할 수 있어요.</p>
+      <p className="text-sm text-wood">docs/SETUP.md(배포하기)의 7단계 환경 변수를 확인해 주세요. 혼자 연습하기는 설정 없이도 할 수 있어요.</p>
     </Parchment>
   );
 }

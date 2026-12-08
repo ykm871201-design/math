@@ -57,12 +57,16 @@ export const ERROR_TEXT: Record<string, string> = {
   NO_ROUND: "아직 진행한 게임이 없어요.",
   BAD_COUNT: "가상 학생은 1~30명까지 추가할 수 있어요.",
   NOT_ENOUGH_PLAYERS: "학생이 2명 이상 있어야 시작할 수 있어요. (컴퓨터 친구 채우기를 켜면 1명도 가능해요)",
-  SUPABASE_NOT_CONFIGURED: "서버 연결 설정이 아직 없어요. README의 Supabase 설정을 확인해 주세요.",
+  SUPABASE_NOT_CONFIGURED: "서버 연결 설정이 아직 없어요. docs/SETUP.md의 환경 변수 설정을 확인해 주세요.",
+  ANON_DISABLED: "서버에서 익명 로그인이 꺼져 있어요. 선생님: Supabase의 Allow anonymous sign-ins를 켜 주세요.",
+  AUTH_RATE_LIMIT: "지금 들어오는 친구가 너무 많아요. 잠시 후 다시 해 보세요. (선생님: Supabase 익명 로그인 횟수 제한을 올려 주세요.)",
   NETWORK: "인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.",
 };
 
 export function errorCode(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === "string" ? e : (e as { message?: string })?.message ?? "";
+  if (/anonymous sign-?ins are disabled|anonymous_provider_disabled/i.test(msg)) return "ANON_DISABLED";
+  if (/rate limit/i.test(msg) && !/\bRATE_LIMITED\b/.test(msg)) return "AUTH_RATE_LIMIT";
   const m = msg.match(/\b([A-Z][A-Z_]{2,})\b/);
   if (m && ERROR_TEXT[m[1]]) return m[1];
   if (/fetch|network|Failed to fetch|timeout/i.test(msg)) return "NETWORK";

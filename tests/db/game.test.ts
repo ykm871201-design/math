@@ -2,7 +2,7 @@
  * 서버(Supabase RPC + Postgres) 통합 테스트.
  * 실행 전: npx supabase start && npx supabase db reset
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { actor, closeDb, q, type Actor } from "./helpers";
 import { buildStartPayload } from "@/lib/game/startPayload";
 import { DEFAULT_SETTINGS } from "@/lib/game/settings";
