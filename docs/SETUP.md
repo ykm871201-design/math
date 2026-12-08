@@ -15,7 +15,7 @@
 
 ## 2단계. 데이터베이스 만들기 (마이그레이션 적용)
 
-`supabase/migrations/` 폴더의 SQL 파일 7개가 표, 보안 규칙(RLS), 게임 함수(RPC)를 모두 만듭니다. 두 방법 중 하나를 고르세요.
+`supabase/migrations/` 폴더의 SQL 파일 9개가 표, 보안 규칙(RLS), 게임 함수(RPC)를 모두 만듭니다. 두 방법 중 하나를 고르세요.
 
 ### 방법 A — Supabase CLI (권장)
 

@@ -1,0 +1,20 @@
+-- 외래 키 인덱스 (Supabase 성능 점검 0001 대응).
+-- 방을 지우거나 학생을 내보낼 때 연쇄 삭제/검사가 표 전체를 훑지 않도록 합니다.
+create index if not exists rooms_current_round_idx        on public.rooms (current_round_id);
+create index if not exists players_auth_user_idx          on public.players (auth_user_id);
+create index if not exists players_team_idx               on public.players (team_id);
+create index if not exists game_rounds_first_finisher_idx on public.game_rounds (first_finisher_id);
+create index if not exists game_rounds_winner_team_idx    on public.game_rounds (winner_team_id);
+create index if not exists prs_player_idx                 on public.player_round_states (player_id);
+create index if not exists questions_player_idx           on public.questions (player_id);
+create index if not exists qa_player_idx                  on public.question_attempts (player_id);
+create index if not exists match_choices_player_idx       on public.match_choices (player_id);
+create index if not exists exchanges_card_a_idx           on public.exchanges (card_a_id);
+create index if not exists exchanges_card_b_idx           on public.exchanges (card_b_id);
+create index if not exists exchanges_match_idx            on public.exchanges (match_id);
+create index if not exists exchanges_player_a_idx         on public.exchanges (player_a_id);
+create index if not exists exchanges_player_b_idx         on public.exchanges (player_b_id);
+create index if not exists supply_offers_round_idx        on public.supply_offers (round_id);
+create index if not exists game_events_player_idx         on public.game_events (player_id);
+create index if not exists game_events_round_idx          on public.game_events (round_id);
+create index if not exists player_signals_room_idx        on public.player_signals (room_id);

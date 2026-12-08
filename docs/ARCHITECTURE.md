@@ -24,6 +24,8 @@
 | `…000500_student_rpc.sql` | 학생 함수 (`peek_room`, `join_room`, `student_view`, `submit_answer`, `request_match`, `submit_choice`, `exchange_cards`, `set_protect`, `claim_mission`, 보급 상자, 응원, 추가 미션, `heartbeat` …) |
 | `…000600_teacher_rpc.sql` | 교사 함수 (`create_room`, `claim_room`, `teacher_view`, 모둠 짜기, `start_round`, 멈춤/재개/시간 추가/끝내기, 공지, 학생별 도움, 내보내기, `display_view`, `results_view`, 정리) |
 | `…000700_dev_and_grants.sql` | 개발·테스트 도구(가상 학생, 자동 진행, 무결성 검사)와 함수 실행 권한 정리 |
+| `…000800_search_path.sql` | 모든 함수의 search_path 고정 (Supabase 보안 점검 대응) |
+| `…000900_fk_indexes.sql` | 외래 키 인덱스 (방 삭제·정리 속도) |
 
 ### 주요 표
 
