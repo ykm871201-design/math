@@ -1,0 +1,244 @@
+/**
+ * 문제 생성 엔진.
+ * - 계산 카드(들이의 덧셈/뺄셈) : 학생의 목표 들이를 정한다.
+ * - 단위 변환 문제 : 보급 상자, 추가 미션에서 사용한다.
+ * 모든 값은 정수 mL이며 음수 결과가 나오지 않는다.
+ */
+import { formatVolume, type VolumeFormat } from "./volume";
+import { pick, randInt, type Rng } from "./random";
+
+export type Difficulty = "easy" | "normal" | "hard" | "mixed";
+export type Level = "easy" | "normal" | "hard";
+export type Step = 100 | 10;
+export type CalcKind = "add" | "sub";
+
+export interface CalcQuestion {
+  kind: CalcKind;
+  a: number;
+  b: number;
+  aFormat: VolumeFormat;
+  bFormat: VolumeFormat;
+  answer: number;
+  level: Level;
+}
+
+export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
+  easy: "쉬움",
+  normal: "보통",
+  hard: "어려움",
+  mixed: "종합",
+};
+
+/** 계산 카드 목표 들이의 범위 (L와 mL 두 가지 표기가 서로 달라지도록 1 L 이상) */
+export const MAIN_MIN_ML = 1000;
+export const MAIN_MAX_ML = 9900;
+/** 모든 문제의 결과 범위 */
+export const ANY_MIN_ML = 100;
+export const ANY_MAX_ML = 9900;
+
+export function calcSymbol(kind: CalcKind): string {
+  return kind === "add" ? "+" : "−";
+}
+
+export function questionText(q: Pick<CalcQuestion, "kind" | "a" | "b" | "aFormat" | "bFormat">): string {
+  return `${formatVolume(q.a, q.aFormat)} ${calcSymbol(q.kind)} ${formatVolume(q.b, q.bFormat)}`;
+}
+
+export function computeAnswer(kind: CalcKind, a: number, b: number): number {
+  return kind === "add" ? a + b : a - b;
+}
+
+export function questionSignature(q: Pick<CalcQuestion, "kind" | "a" | "b">): string {
+  return `${q.kind}:${q.a}:${q.b}`;
+}
+
+/** 받아올림/받아내림 여부 */
+export function needsRegroup(q: Pick<CalcQuestion, "kind" | "a" | "b">): boolean {
+  const am = q.a % 1000;
+  const bm = q.b % 1000;
+  return q.kind === "add" ? am + bm >= 1000 : am < bm;
+}
+
+function mlPart(rng: Rng, step: Step, min: number, max: number): number {
+  const lo = Math.ceil(min / step);
+  const hi = Math.floor(max / step);
+  return randInt(rng, lo, hi) * step;
+}
+
+function rawForLevel(rng: Rng, level: Level, step: Step): Omit<CalcQuestion, "answer"> {
+  const kind: CalcKind = rng() < 0.5 ? "add" : "sub";
+  const regroup = level !== "easy";
+  let la: number, lb: number, ma: number, mb: number;
+  if (kind === "add") {
+    if (regroup) {
+      la = randInt(rng, 1, 6);
+      lb = randInt(rng, 1, Math.max(1, 7 - la));
+      ma = mlPart(rng, step, 100, 900);
+      mb = mlPart(rng, step, Math.max(1000 - ma, step), 900);
+    } else {
+      la = randInt(rng, 1, 6);
+      lb = randInt(rng, 1, Math.max(1, 8 - la));
+      ma = mlPart(rng, step, step, 800);
+      mb = mlPart(rng, step, step, 900 - ma);
+    }
+  } else {
+    if (regroup) {
+      la = randInt(rng, 3, 9);
+      lb = randInt(rng, 1, la - 2);
+      ma = mlPart(rng, step, 0, 800);
+      mb = mlPart(rng, step, ma + step, 900);
+    } else {
+      la = randInt(rng, 2, 9);
+      lb = randInt(rng, 1, la - 1);
+      ma = mlPart(rng, step, step, 900);
+      mb = mlPart(rng, step, step, ma);
+    }
+  }
+  const a = la * 1000 + ma;
+  const b = lb * 1000 + mb;
+  let aFormat: VolumeFormat = "lml";
+  let bFormat: VolumeFormat = "lml";
+  if (level === "hard") {
+    // 다양한 단위 표현 혼합: 한쪽(또는 드물게 양쪽)을 mL로만 표기
+    const r = rng();
+    if (r < 0.45) aFormat = "ml";
+    else if (r < 0.9) bFormat = "ml";
+    else {
+      aFormat = "ml";
+      bFormat = "ml";
+    }
+  }
+  return { kind, a, b, aFormat, bFormat, level };
+}
+
+export function levelForDifficulty(rng: Rng, difficulty: Difficulty): Level {
+  if (difficulty === "mixed") return pick(rng, ["easy", "normal", "hard"] as const);
+  return difficulty;
+}
+
+export interface GenerateOptions {
+  difficulty: Difficulty;
+  step?: Step;
+  /** 이미 출제한 문제 서명(중복 방지) */
+  avoidSignatures?: Set<string>;
+  /** 이미 사용한 목표 들이(가능하면 피함) */
+  avoidAnswers?: Set<number>;
+  minAnswer?: number;
+  maxAnswer?: number;
+}
+
+export function isValidMainQuestion(q: CalcQuestion, step: Step = 100, min = MAIN_MIN_ML, max = MAIN_MAX_ML): boolean {
+  return (
+    Number.isInteger(q.a) &&
+    Number.isInteger(q.b) &&
+    q.a > 0 &&
+    q.b > 0 &&
+    q.a % step === 0 &&
+    q.b % step === 0 &&
+    q.answer === computeAnswer(q.kind, q.a, q.b) &&
+    q.answer >= min &&
+    q.answer <= max &&
+    q.answer % step === 0
+  );
+}
+
+export function generateCalcQuestion(rng: Rng, opts: GenerateOptions): CalcQuestion {
+  const step = opts.step ?? 100;
+  const min = opts.minAnswer ?? MAIN_MIN_ML;
+  const max = opts.maxAnswer ?? MAIN_MAX_ML;
+  let fallback: CalcQuestion | null = null;
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const level = levelForDifficulty(rng, opts.difficulty);
+    const raw = rawForLevel(rng, level, step);
+    const q: CalcQuestion = { ...raw, answer: computeAnswer(raw.kind, raw.a, raw.b) };
+    if (!isValidMainQuestion(q, step, min, max)) continue;
+    if (level === "easy" && needsRegroup(q)) continue;
+    if (level !== "easy" && !needsRegroup(q)) continue;
+    fallback ??= q;
+    if (opts.avoidSignatures?.has(questionSignature(q))) continue;
+    if (attempt < 300 && opts.avoidAnswers?.has(q.answer)) continue;
+    return q;
+  }
+  if (fallback) return fallback;
+  throw new Error("문제를 만들지 못했습니다.");
+}
+
+// ---------------------------------------------------------------------------
+// 단위 변환 문제 (보급 상자 / 추가 미션)
+// ---------------------------------------------------------------------------
+
+export type ConvertKind = "to_ml" | "to_lml";
+
+export interface ConvertQuestion {
+  kind: ConvertKind;
+  value: number;
+}
+
+export function convertQuestionText(q: ConvertQuestion): string {
+  return q.kind === "to_ml"
+    ? `${formatVolume(q.value, "lml")}는 몇 mL일까요?`
+    : `${formatVolume(q.value, "ml")}는 몇 L 몇 mL일까요?`;
+}
+
+export function generateConvertQuestion(rng: Rng, step: Step = 100): ConvertQuestion {
+  const l = randInt(rng, 1, 9);
+  const ml = mlPart(rng, step, step, 900);
+  return { kind: rng() < 0.5 ? "to_ml" : "to_lml", value: l * 1000 + ml };
+}
+
+// ---------------------------------------------------------------------------
+// 추가 미션 (순위에 영향 없음)
+// ---------------------------------------------------------------------------
+
+export type ExtraMission =
+  | { type: "convert"; q: ConvertQuestion; answer: number }
+  | { type: "calc"; q: CalcQuestion; answer: number }
+  | { type: "find_same"; target: number; targetFormat: VolumeFormat; options: { value: number; format: VolumeFormat }[]; answer: number };
+
+export function generateExtraMission(rng: Rng, difficulty: Difficulty = "mixed", step: Step = 100): ExtraMission {
+  const r = rng();
+  if (r < 0.3) {
+    const q = generateConvertQuestion(rng, step);
+    return { type: "convert", q, answer: q.value };
+  }
+  if (r < 0.65) {
+    const q = generateCalcQuestion(rng, { difficulty, step });
+    return { type: "calc", q, answer: q.answer };
+  }
+  const target = randInt(rng, 11, 89) * 100;
+  const targetFormat: VolumeFormat = rng() < 0.5 ? "lml" : "ml";
+  const other: VolumeFormat = targetFormat === "lml" ? "ml" : "lml";
+  const decoys = nearMissValues(target, step, rng).slice(0, 2);
+  const options = [{ value: target, format: other }, ...decoys.map((v) => ({ value: v, format: other }))];
+  // 섞기
+  for (let i = options.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [options[i], options[j]] = [options[j], options[i]];
+  }
+  return { type: "find_same", target, targetFormat, options, answer: target };
+}
+
+/**
+ * 헷갈리기 쉬운 들이 값 (예: 1 L 800 mL ↔ 1080 mL, 1 L 800 mL ↔ 2800 mL ↔ 1700 mL).
+ * 목표 값과 같지 않고 범위 안의 값만 돌려준다.
+ */
+export function nearMissValues(target: number, step: Step, rng: Rng): number[] {
+  const l = Math.floor(target / 1000);
+  const ml = target % 1000;
+  const candidates = new Set<number>();
+  if (ml >= 100 && ml % 100 === 0) candidates.add(l * 1000 + ml / 10); // 1 L 800 mL → 1080 mL
+  candidates.add(target + 1000);
+  candidates.add(target - 1000);
+  candidates.add(target + step);
+  candidates.add(target - step);
+  candidates.add(target + 2 * step);
+  if (ml > 0) candidates.add(l * 1000 + (1000 - ml)); // 보수 혼동
+  const list = [...candidates].filter(
+    (v) => Number.isInteger(v) && v !== target && v >= ANY_MIN_ML && v <= ANY_MAX_ML && v % 10 === 0,
+  );
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
