@@ -10,7 +10,18 @@
  *
  * 같은 숫자라도 단위가 다르면(1800 mL와 1800 g) 같은 카드가 아니다.
  */
-import { generateCalcQuestion, nearMissValues, pickMeasure, type CalcQuestion, type Difficulty, type MeasureSetting, type Step } from "./questions";
+import {
+  ANY_MAX_ML,
+  ANY_MIN_ML,
+  generateCalcQuestion,
+  nearMissValues,
+  pickMeasure,
+  questionSignature,
+  type CalcQuestion,
+  type Difficulty,
+  type MeasureSetting,
+  type Step,
+} from "./questions";
 import { pick, shuffle, type Rng } from "./random";
 import { bigFormat, measureOf, smallFormat, type Measure, type VolumeFormat } from "./volume";
 
@@ -74,6 +85,16 @@ export function clampHandSize(n: unknown): number {
   return Math.min(MAX_HAND_SIZE, Math.max(MIN_HAND_SIZE, v));
 }
 
+/**
+ * 목표와 다른 안전한 양 (혼자 플레이할 때 헷갈리는 카드가 모자랄 때 사용).
+ * 목표에서 1000씩 떨어진 값을 [ANY_MIN_ML, ANY_MAX_ML] 범위 안에서 돌려 쓴다. i = 0..4 는 서로 다르고 목표와도 다르다.
+ */
+export function fallbackValue(target: number, i: number): number {
+  const span = ANY_MAX_ML - ANY_MIN_ML; // 9800 (100·10의 배수라 단위 간격이 유지된다)
+  const off = (1000 * (i + 1)) % span || 1000;
+  return ((((target - ANY_MIN_ML + off) % span) + span) % span) + ANY_MIN_ML;
+}
+
 function targetKey(t: Target): string {
   return `${t.measure}:${t.value}`;
 }
@@ -107,7 +128,7 @@ export function createRoundDeal(players: DealPlayer[], rng: Rng, opts: DealOptio
     const measure = pickMeasure(rng, opts.measure ?? "volume");
     const q = generateCalcQuestion(rng, { difficulty: opts.difficulty, step, measure, avoidSignatures: usedSig, avoidAnswers: usedAnswers });
     questions[p.id] = q;
-    usedSig.add(`${q.measure}:${q.kind}:${q.a}:${q.b}`);
+    usedSig.add(questionSignature(q));
     usedAnswers.add(q.answer);
   }
   // 모두 같은 목표가 되는 극단적인 경우(시작부터 완성 불가피)를 막는다.
@@ -181,7 +202,7 @@ export function createRoundDeal(players: DealPlayer[], rng: Rng, opts: DealOptio
     const fill: DealCard[] = [];
     for (let i = 0; i < size; i++) {
       const d = pool[i % Math.max(1, pool.length)];
-      const value = d ? d.value : t.value + 1000 * (i + 1);
+      const value = d ? d.value : fallbackValue(t.value, i);
       fill.push({ value, format: i % 2 === 0 ? bigFormat(t.measure) : smallFormat(t.measure) });
     }
     hands[only] = fill;

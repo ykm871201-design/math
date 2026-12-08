@@ -8,14 +8,14 @@ import { AnswerInput } from "@/components/game/Calc";
 import { cx } from "@/components/ui/kit";
 import { convertAnswerFormat, convertMeasure, convertQuestionText, generateConvertQuestion, pickMeasure, type MeasureSetting } from "@/lib/game/questions";
 import { secureRng } from "@/lib/game/random";
-import { unitFact } from "@/lib/game/volume";
+import { josa, unitFact } from "@/lib/game/volume";
 import { play } from "@/lib/sound";
 import type { StudentView } from "@/lib/types";
 
 export function Lobby({ v }: { v: StudentView }) {
   const measure = v.room.settings.measure ?? "volume";
   const size = v.room.settings.handSize ?? 2;
-  const quiz = v.room.settings.exchangeQuiz ?? false;
+  const quiz = v.room.settings.exchangeQuiz !== false;
   return (
     <main className="mx-auto grid w-full max-w-5xl flex-1 gap-4 p-4 md:grid-cols-2">
       <section className="parchment flex flex-col items-center rounded-3xl p-5 text-center">
@@ -78,6 +78,7 @@ export function Lobby({ v }: { v: StudentView }) {
 function WarmUp({ measure, step }: { measure: MeasureSetting; step: 100 | 10 }) {
   const next = () => generateConvertQuestion(secureRng, step, pickMeasure(secureRng, measure));
   const [q, setQ] = useState(next);
+  const [seq, setSeq] = useState(0); // 같은 문제가 다시 나와도 입력칸을 새로 비우기 위한 번호
   const [score, setScore] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
   return (
@@ -86,7 +87,7 @@ function WarmUp({ measure, step }: { measure: MeasureSetting; step: 100 | 10 }) 
       <p className="mb-2 text-sm text-wood">맞힌 문제 {score}개 (기록되지 않아요)</p>
       <p className="mb-2 font-display text-2xl">{convertQuestionText(q)}</p>
       <AnswerInput
-        key={q.kind + q.value}
+        key={seq}
         format={convertAnswerFormat(q.kind)}
         onSubmit={(t) => {
           if (t === q.value) {
@@ -94,9 +95,10 @@ function WarmUp({ measure, step }: { measure: MeasureSetting; step: 100 | 10 }) 
             setScore((s) => s + 1);
             setMsg("정답!");
             setQ(next());
+            setSeq((n) => n + 1);
           } else {
             play("wrong");
-            setMsg(`다시 해 볼까요? ${unitFact(convertMeasure(q.kind))}!`);
+            setMsg(`다시 해 볼까요? ${unitFact(convertMeasure(q.kind))}${josa(convertMeasure(q.kind), "is")}!`);
           }
         }}
       />

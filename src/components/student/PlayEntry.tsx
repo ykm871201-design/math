@@ -9,11 +9,12 @@ import { ClientOnly, ConfigMissing, ErrorBox, Parchment, Spinner, cx } from "@/c
 import { ANIMALS, type AnimalId } from "@/lib/game/characters";
 import { play } from "@/lib/sound";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { STORAGE_KEYS, storageGetJson, storageSet } from "@/lib/storage";
 import { GameError, rpc } from "@/lib/supabase/rpc";
 import type { PeekRoom } from "@/lib/types";
 import { StudentGame } from "./StudentGame";
 
-const LAST = "potion-last-join";
+const LAST = STORAGE_KEYS.lastJoin;
 
 export function PlayEntry({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);
@@ -83,13 +84,7 @@ function Entry({ code }: { code: string }) {
 }
 
 function JoinForm({ code, room, onJoined }: { code: string; room: PeekRoom; onJoined: (roomId: string) => void }) {
-  const saved = (() => {
-    try {
-      return JSON.parse(localStorage.getItem(LAST) ?? "{}") as { name?: string; number?: string; avatar?: AnimalId };
-    } catch {
-      return {};
-    }
-  })();
+  const saved = storageGetJson<{ name?: string; number?: string; avatar?: AnimalId }>("local", LAST, {}) ?? {};
   const [name, setName] = useState(saved.name ?? "");
   const [num, setNum] = useState(saved.number ?? "");
   const [avatar, setAvatar] = useState<AnimalId | null>(saved.avatar ?? null);
@@ -115,7 +110,7 @@ function JoinForm({ code, room, onJoined }: { code: string; room: PeekRoom; onJo
         p_number: num ? Number(num) : null,
         p_avatar: avatar,
       });
-      localStorage.setItem(LAST, JSON.stringify({ name: name.trim(), number: num, avatar }));
+      storageSet("local", LAST, JSON.stringify({ name: name.trim(), number: num, avatar }));
       play("correct");
       onJoined(r.room_id);
     } catch (e) {

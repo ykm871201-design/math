@@ -27,6 +27,7 @@
 | `…000800_search_path.sql` | 모든 함수의 search_path 고정 (Supabase 보안 점검 대응) |
 | `…000900_fk_indexes.sql` | 외래 키 인덱스 (방 삭제·정리 속도) |
 | `…001000_hand_size_weight_quiz.sql` | 모을 카드 수 설정(`handSize` 2~5, 기본 5), 무게(kg·g) 카드(`cards.unit`, `player_round_states.target_unit`, 같은 카드 = 값과 단위가 모두 같음), 교환 문제(`matches.exchange_quiz`, `answer_exchange_quiz`, 맞히기 전에는 상대 카드 비공개·교환 거절) |
+| `…20261209000100_review_fixes.sql` | 코드 리뷰 반영: 모든 카드 조회에 `round_id` 조건(2판째부터 지난 판 카드가 섞이던 문제), 보호 카드 유일 인덱스를 `(round_id, owner_player_id)`로, 교환 문제가 없는 옛 대결 잠김 해소, NULL 답 거절, 게임 중 모을 카드 수·문제 종류 잠금, 늦게 들어온 학생은 그 판의 설정을 따름, 방 잠금(`_lock_room`)을 읽기보다 먼저, 교사 도움 함수의 학생 소속 확인, 멈춤 중 시간 추가, 보급 상자 답·선택 횟수 제한, 자주 쓰는 조회 인덱스 |
 
 ### 주요 표
 

@@ -6,6 +6,7 @@ import { ArrowLeft, BarChart3, Clock, KeyRound, Megaphone, MonitorPlay, Pause, P
 import { Animal } from "@/components/art/Animal";
 import { ErrorBox, FullscreenButton, Modal, Spinner, cx, toast } from "@/components/ui/kit";
 import { loadAdminKeys } from "@/lib/adminKeys";
+import { STORAGE_KEYS, storageGet, storageRemove } from "@/lib/storage";
 import { buildStartPayload } from "@/lib/game/startPayload";
 import { useCountdown, useDeadlineTick, useLiveView } from "@/lib/live";
 import { GameError, rpc } from "@/lib/supabase/rpc";
@@ -51,10 +52,10 @@ export function Dashboard({ roomId }: { roomId: string }) {
   );
 
   // 방금 만든 게임방이면 관리 키를 한 번 보여 준다
-  const [showKey, setShowKey] = useState(() => sessionStorage.getItem("potion-new-room") === roomId);
+  const [showKey, setShowKey] = useState(() => storageGet("session", STORAGE_KEYS.newRoom) === roomId);
   const [showSettings, setShowSettings] = useState(false);
   useEffect(() => {
-    sessionStorage.removeItem("potion-new-room");
+    storageRemove("session", STORAGE_KEYS.newRoom);
   }, []);
 
   useDeadlineTick(roomId, v?.round?.status === "playing" ? v.round.ends_at : null, live.serverNow, refresh);

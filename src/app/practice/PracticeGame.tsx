@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, Gift, PartyPopper, RotateCcw, Search, Shield, ShieldOff, Trophy } from "lucide-react";
@@ -64,6 +64,11 @@ const start = (x: Setup) =>
 
 export function PracticeGame() {
   const [s, setS] = useState<PracticeState | null>(null);
+  const [gen, setGen] = useState(0); // 새 판마다 PracticeBoard를 새로 만들어 이전 판의 상태·타이머를 버린다
+  const begin = useCallback((n: PracticeState | null) => {
+    setGen((g) => g + 1);
+    setS(n);
+  }, []);
   const [setup, setSetup] = useState<Setup>({ difficulty: "mixed", step: 100, computers: 3, handSize: DEFAULT_HAND_SIZE, measure: "mixed", exchangeQuiz: true });
 
   if (!s) {
@@ -130,19 +135,51 @@ export function PracticeGame() {
               </button>
             ))}
           </div>
-          <button className="btn btn-green btn-lg w-full" onClick={() => setS(start(setup))}>
+          <button className="btn btn-green btn-lg w-full" onClick={() => begin(start(setup))}>
             연습 시작!
           </button>
         </div>
       </main>
     );
   }
-  return <PracticeBoard s={s} setS={setS} restart={() => setS(start({ ...setup, difficulty: s.difficulty, step: s.step, computers: s.computers.length, handSize: s.handSize, measure: s.measureSetting, exchangeQuiz: s.exchangeQuiz }))} quit={() => setS(null)} />;
+  return (
+    <PracticeBoard
+      key={gen}
+      s={s}
+      setS={setS}
+      restart={() => begin(start({ ...setup, difficulty: s.difficulty, step: s.step, computers: s.computers.length, handSize: s.handSize, measure: s.measureSetting, exchangeQuiz: s.exchangeQuiz }))}
+      quit={() => begin(null)}
+    />
+  );
 }
 
-function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f: PracticeState) => void; restart: () => void; quit: () => void }) {
+function PracticeBoard({
+  s,
+  setS,
+  restart: restartGame,
+  quit: quitGame,
+}: {
+  s: PracticeState;
+  setS: Dispatch<SetStateAction<PracticeState | null>>;
+  restart: () => void;
+  quit: () => void;
+}) {
   const [searching, setSearching] = useState(false);
   const lastMsg = useRef<string | null>(null);
+  const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearFind = () => {
+    if (findTimer.current) clearTimeout(findTimer.current);
+    findTimer.current = null;
+  };
+  useEffect(() => clearFind, []);
+  const restart = () => {
+    clearFind();
+    restartGame();
+  };
+  const quit = () => {
+    clearFind();
+    quitGame();
+  };
   useEffect(() => {
     if (s.message && s.message !== lastMsg.current) toast(s.message, s.message.includes("정답") || s.message.includes("얻었") ? "good" : "info");
     lastMsg.current = s.message;
@@ -154,15 +191,19 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
   const opp = s.computers.find((c) => c.id === s.opponentId) ?? null;
   const solved = s.phase !== "question";
   const update = (n: PracticeState) => setS(n);
+  /** 이전 상태를 기준으로 바꾼다(타이머처럼 나중에 실행되는 곳에서 오래된 s를 쓰지 않도록). */
+  const updateWith = (f: (prev: PracticeState) => PracticeState) => setS((prev) => (prev ? f(prev) : prev));
   const elapsed = s.completedAt ? Math.round((s.completedAt - s.startedAt) / 1000) : null;
 
   const find = () => {
+    if (findTimer.current) return;
     setSearching(true);
     play("search");
-    setTimeout(() => {
+    findTimer.current = setTimeout(() => {
+      findTimer.current = null;
       setSearching(false);
       play("found");
-      update(findOpponent(s, secureRng));
+      updateWith((prev) => findOpponent(prev, secureRng));
     }, 1100);
   };
 
@@ -181,8 +222,8 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
           <FullscreenButton />
         </div>
       </header>
-      <main className="grid flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-[minmax(260px,300px)_1fr] xl:grid-cols-[300px_1fr_240px]">
-        <section className="parchment flex flex-col gap-3 rounded-3xl p-3">
+      <main className="grid flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-[minmax(270px,310px)_1fr] xl:grid-cols-[310px_1fr_240px]">
+        <section className="parchment @container flex flex-col gap-3 rounded-3xl p-3">
           <h2 className="text-xl">내 미션</h2>
           <QuestionCard q={q} solved={solved} target={solved ? s.target.value : null} />
           {!solved ? (
@@ -286,7 +327,7 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
               <div className="flex w-full max-w-xl flex-col items-center gap-3" data-testid="exchange-quiz">
                 {s.lastReveal && <RpsReveal mine={s.lastReveal.player} theirs={s.lastReveal.computer} outcome="win" compact />}
                 <p className="font-display text-xl">이겼어요! 문제를 맞히면 {opp.name}의 카드 1장을 가져올 수 있어요.</p>
-                <div className="flex gap-1" aria-label="아직 뒤집혀 있는 상대 카드">
+                <div className="flex max-w-full flex-wrap justify-center gap-1" aria-label="아직 뒤집혀 있는 상대 카드">
                   {opp.hand.map((c) => (
                     <PotionCard key={c.id} card={{ hidden: true }} size="xs" />
                   ))}
@@ -295,6 +336,7 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
                   {convertQuestionText(s.exchangeQuestion)}
                 </p>
                 <AnswerInput
+                  key={"exq-" + convertQuestionText(s.exchangeQuestion)}
                   format={convertAnswerFormat(s.exchangeQuestion.kind)}
                   onSubmit={(t) => {
                     const n = answerExchangeQuiz(s, t);
@@ -304,7 +346,8 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
                 />
                 {s.exchangeQuizWrong > 0 && (
                   <p className="text-sm text-wood">
-                    틀린 횟수 {s.exchangeQuizWrong}번 · {unitFact(convertMeasure(s.exchangeQuestion.kind))}예요.
+                    틀린 횟수 {s.exchangeQuizWrong}번 · {unitFact(convertMeasure(s.exchangeQuestion.kind))}
+                    {josa(convertMeasure(s.exchangeQuestion.kind), "is")}.
                   </p>
                 )}
                 <button className="btn btn-paper btn-sm" onClick={() => update(skipExchange(s, secureRng))}>
@@ -348,6 +391,7 @@ function PracticeBoard({ s, setS, restart, quit }: { s: PracticeState; setS: (f:
                 <h3 className="flex items-center gap-2 font-display text-2xl"><Gift className="text-gold-dark" /> 보급 상자</h3>
                 <p className="rounded-2xl bg-white/80 px-4 py-2 font-display text-2xl">{convertQuestionText(s.supplyQuestion)}</p>
                 <AnswerInput
+                  key={"supq-" + convertQuestionText(s.supplyQuestion)}
                   format={convertAnswerFormat(s.supplyQuestion.kind)}
                   onSubmit={(t) => {
                     const n = answerSupply(s, t, secureRng);
@@ -418,13 +462,13 @@ function SupplyPick({ s, update }: { s: PracticeState; update: (n: PracticeState
   return (
     <div className="flex flex-col items-center gap-3">
       <p className="font-display text-xl">세 카드 중 내 계산 결과와 {MEASURE_LABEL[s.target.measure]}가 같은 카드를 골라요.</p>
-      <div className="flex flex-wrap justify-center gap-3 pb-3">
+      <div className="flex flex-wrap justify-center gap-x-3 gap-y-6 pb-3 pt-3">
         {s.supplyOffer.map((c) => (
           <PotionCard key={c.id} card={toView(c)} size="sm" selected={pick === c.id} mark={pick === c.id ? "take" : undefined} onClick={() => setPick(c.id)} />
         ))}
       </div>
       <p className="font-display">상자에 넣을 내 카드</p>
-      <div className="flex flex-wrap justify-center gap-3 pb-3">
+      <div className="flex flex-wrap justify-center gap-x-3 gap-y-6 pb-3 pt-3">
         {s.hand.map((c) => (
           <PotionCard key={c.id} card={toView(c)} size="sm" selected={give === c.id} mark={give === c.id ? "give" : undefined} disabled={c.protected} onClick={() => setGive(c.id)} />
         ))}

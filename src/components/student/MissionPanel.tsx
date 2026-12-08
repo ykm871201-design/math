@@ -53,7 +53,7 @@ export function MissionPanel({ v, act }: { v: StudentView; act: Act }) {
   };
 
   return (
-    <section className="parchment flex flex-col gap-3 rounded-3xl p-3" aria-label="내 미션">
+    <section className="parchment @container flex flex-col gap-3 rounded-3xl p-3" aria-label="내 미션">
       <h2 className="flex items-center gap-2 text-xl">
         <Target className="text-berry" /> 내 미션
       </h2>

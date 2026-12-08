@@ -38,6 +38,8 @@ export function StudentGame({ roomId, onLeft }: { roomId: string; onLeft: (why: 
   useEffect(() => {
     setSoundLocked(!!v?.room.settings.soundLocked);
   }, [v?.room.settings.soundLocked]);
+  // 게임 화면을 떠나면 교사 소리 잠금을 풀어 연습·설정 화면에 남지 않게 한다.
+  useEffect(() => () => setSoundLocked(false), []);
 
   const { refresh } = live;
   const act: Act = useCallback(
@@ -99,7 +101,7 @@ export function StudentGame({ roomId, onLeft }: { roomId: string; onLeft: (why: 
           <Spinner label="카드를 받는 중…" />
         </div>
       ) : (
-        <main className="grid flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-[minmax(250px,290px)_1fr] tab:grid-cols-[280px_1fr_230px]">
+        <main className="grid flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-[minmax(270px,300px)_1fr] tab:grid-cols-[300px_1fr_220px]">
           <MissionPanel v={v} act={act} />
           <CenterStage v={v} act={act} serverNow={live.serverNow} refresh={refresh} />
           <div className="md:col-span-2 tab:col-span-1">

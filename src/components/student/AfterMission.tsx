@@ -19,7 +19,12 @@ import type { Act } from "./StudentGame";
 export function AfterMission({ v, act }: { v: StudentView; act: Act }) {
   const s = v.state!;
   const [cool, setCool] = useState(false);
-  const [extra, setExtra] = useState<ExtraMission | null>(null);
+  const [extra, setExtraState] = useState<ExtraMission | null>(null);
+  const [extraSeq, setExtraSeq] = useState(0); // 문제마다 고유한 번호(같은 문제가 다시 나와도 입력칸을 새로 만든다)
+  const setExtra = (m: ExtraMission | null) => {
+    setExtraState(m);
+    setExtraSeq((n) => n + 1);
+  };
   const rank = v.board?.finishers.findIndex((f) => f.id === v.me.id);
 
   const cheer = async (id: string) => {
@@ -76,7 +81,7 @@ export function AfterMission({ v, act }: { v: StudentView; act: Act }) {
             추가 미션 도전!
           </button>
         ) : (
-          <ExtraView m={extra} onAnswer={answer} />
+          <ExtraView key={extraSeq} m={extra} onAnswer={answer} />
         )}
       </div>
     </div>
@@ -88,15 +93,15 @@ export function ExtraView({ m, onAnswer }: { m: ExtraMission; onAnswer: (correct
     return (
       <div className="flex flex-col items-center gap-2">
         <p className="font-display text-xl">{convertQuestionText(m.q)}</p>
-        <AnswerInput key={m.q.value + m.q.kind} format={convertAnswerFormat(m.q.kind)} onSubmit={(t) => onAnswer(t === m.answer)} />
+        <AnswerInput key="convert" format={convertAnswerFormat(m.q.kind)} onSubmit={(t) => onAnswer(t === m.answer)} />
       </div>
     );
   }
   if (m.type === "calc") {
     return (
-      <div className="flex flex-col items-center gap-2">
+      <div className="@container mx-auto flex w-full max-w-[320px] flex-col items-center gap-2">
         <QuestionCard q={m.q} compact />
-        <AnswerInput key={m.q.a + "-" + m.q.b} format={bigFormat(measureOf(m.q.aFormat))} onSubmit={(t) => onAnswer(t === m.answer)} />
+        <AnswerInput key="calc" format={bigFormat(measureOf(m.q.aFormat))} onSubmit={(t) => onAnswer(t === m.answer)} />
       </div>
     );
   }

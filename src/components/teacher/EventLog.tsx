@@ -15,6 +15,8 @@ const LABEL: Record<string, string> = {
   computer_match: "컴퓨터 친구와 대결",
   match_cancelled: "대결 취소",
   exchange: "카드 교환",
+  exchange_quiz_solved: "교환 문제 정답",
+  exchange_quiz_wrong: "교환 문제 오답",
   supply_used: "보급 상자 사용",
   supply_granted: "보급 상자 줌",
   mission_complete: "미션 완료",

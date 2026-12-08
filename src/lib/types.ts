@@ -206,6 +206,7 @@ export interface TeacherView {
     finish_reason: string | null;
     winner_team_id: string | null;
     first_finisher_id: string | null;
+    settings?: Partial<import("./game/settings").RoomSettings>;
   } | null;
   rounds: { id: string; no: number; status: RoundStatus; started_at: string; finished_at: string | null }[];
   teams: { id: string; name: string; avatar: string; color: string; sort_order: number }[];

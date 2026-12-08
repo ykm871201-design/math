@@ -39,7 +39,7 @@ export function ExchangePicker({
       <div className={many ? "grid w-full gap-2" : "grid w-full gap-2 sm:grid-cols-2"}>
       <div className="rounded-2xl bg-white/50 p-2">
         <p className="mb-1 font-display text-lg">① {oppName}의 카드에서 가져올 카드 1장</p>
-        <div className="flex flex-wrap justify-center gap-x-2 gap-y-4 pb-3">
+        <div className="flex flex-wrap justify-center gap-x-2 gap-y-6 pb-3 pt-3">
           {oppCards.map((c) => (
             <PotionCard
               key={c.id}
@@ -56,7 +56,7 @@ export function ExchangePicker({
       </div>
       <div className="rounded-2xl bg-white/50 p-2">
         <p className="mb-1 font-display text-lg">② 내 카드에서 줄 카드 1장</p>
-        <div className="flex flex-wrap justify-center gap-x-2 gap-y-4 pb-3">
+        <div className="flex flex-wrap justify-center gap-x-2 gap-y-6 pb-3 pt-3">
           {myCards.map((c) => (
             <PotionCard
               key={c.id}

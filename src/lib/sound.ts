@@ -34,18 +34,35 @@ function ac(): AudioContext | null {
   return ctx;
 }
 
-/** 첫 터치 때 오디오 잠금 해제 */
+/** 잠들어 있는(suspended) 또는 iOS에서 끊긴(interrupted) 오디오를 다시 깨운다. */
+function wake(c: AudioContext) {
+  const st = c.state as AudioContextState | "interrupted";
+  if (st === "suspended" || st === "interrupted") void c.resume().catch(() => undefined);
+}
+
+let unlockInstalled = false;
+let musicStartedByGesture = false;
+
+/**
+ * 사용자 동작(터치·키 입력) 때마다 오디오가 멈춰 있으면 다시 깨운다.
+ * 탭 전환, 전화 수신(iOS) 등으로 오디오가 멈춘 뒤에도 다음 터치에서 소리가 돌아온다.
+ */
 export function installAudioUnlock() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || unlockInstalled) return;
+  unlockInstalled = true;
   const unlock = () => {
     const c = ac();
-    if (c && c.state === "suspended") void c.resume();
-    if (getPrefs().music && !locked) startMusic();
-    window.removeEventListener("pointerdown", unlock);
-    window.removeEventListener("keydown", unlock);
+    if (c) wake(c);
+    if (!musicStartedByGesture) {
+      musicStartedByGesture = true;
+      if (getPrefs().music && !locked) startMusic();
+    }
   };
-  window.addEventListener("pointerdown", unlock);
+  window.addEventListener("pointerdown", unlock, { passive: true });
   window.addEventListener("keydown", unlock);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && ctx) wake(ctx);
+  });
 }
 
 function tone(freq: number, start: number, dur: number, type: OscillatorType = "sine", vol = 0.5, glideTo?: number) {
@@ -88,7 +105,11 @@ const NOTE = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 export function play(name: Sfx) {
   if (locked || !getPrefs().sound) return;
   const c = ac();
-  if (!c || c.state !== "running") return;
+  if (!c) return;
+  if (c.state !== "running") {
+    wake(c); // 사용자 동작 안에서 불렸다면 다음 소리부터 다시 난다
+    return;
+  }
   switch (name) {
     case "tap": tone(880, 0, 0.06, "triangle", 0.25); break;
     case "correct": [72, 76, 79, 84].forEach((n, i) => tone(NOTE(n), i * 0.08, 0.25, "triangle", 0.4)); break;

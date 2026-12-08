@@ -175,3 +175,11 @@ export function josa(m: Measure, kind: "topic" | "and" | "obj" | "subj" | "to" |
   const weight = { topic: "은", and: "과", obj: "을", subj: "이", to: "으로", is: "이에요" } as const;
   return (m === "weight" ? weight : volume)[kind];
 }
+
+/**
+ * 카드에 적힌 값("9 kg 990 g")에서 숫자와 단위가 떨어지지 않게 줄바꿈 금지 공백으로 묶는다.
+ * 그러면 좁은 카드에서는 큰 단위와 작은 단위 사이에서만 줄이 바뀌어 글자가 잘리지 않는다.
+ */
+export function cardLabel(text: string): string {
+  return text.replace(/(\d)\s+(kg|g|mL|L)(?![a-zA-Z])/g, "$1\u00a0$2");
+}

@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 /** 물약병 그림. 색과 모양은 카드마다 장식용으로만 달라진다(들이 값을 알려 주지 않음). */
 const LIQUIDS = [
   ["#7fc8f8", "#4a9fd8"],
@@ -22,7 +24,9 @@ export function Potion({ seed, size = 64, className }: { seed: string; size?: nu
   const [light, dark] = LIQUIDS[h % LIQUIDS.length];
   const shape = (h >> 4) % 3; // 0 둥근 플라스크, 1 길쭉한 병, 2 네모 병
   const level = 0.45 + ((h >> 8) % 30) / 100; // 45%~75%
-  const id = `p${h.toString(36)}`;
+  // 같은 카드가 한 화면에 여러 번 그려져도 clipPath·그라디언트 id가 겹치지 않게 한다.
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const id = `p${h.toString(36)}-${uid}`;
   const body =
     shape === 0
       ? "M40 36 L40 48 Q18 58 18 82 Q18 108 50 108 Q82 108 82 82 Q82 58 60 48 L60 36 Z"

@@ -1,6 +1,7 @@
 "use client";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { STORAGE_KEYS, storageKeys, storageRemove } from "@/lib/storage";
 
 /**
  * 브라우저 전용 Supabase 클라이언트.
@@ -16,13 +17,14 @@ let client: SupabaseClient | null = null;
 export function supabase(): SupabaseClient {
   if (!isSupabaseConfigured) throw new Error("SUPABASE_NOT_CONFIGURED");
   client ??= createClient(URL, KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, storageKey: "potion-game-auth" },
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: STORAGE_KEYS.authPrefix },
     realtime: { params: { eventsPerSecond: 20 } },
   });
   return client;
 }
 
 let sessionPromise: Promise<string> | null = null;
+let authSub: { unsubscribe: () => void } | null = null;
 
 /** 익명 로그인 세션을 보장한다. 새로고침해도 같은 사용자로 유지된다. */
 export function ensureSession(): Promise<string> {
@@ -37,13 +39,36 @@ export function ensureSession(): Promise<string> {
     }
     if (!session) throw new Error("NOT_SIGNED_IN");
     sb.realtime.setAuth(session.access_token);
-    sb.auth.onAuthStateChange((_e, s) => {
+    authSub?.unsubscribe();
+    authSub = sb.auth.onAuthStateChange((_e, s) => {
       if (s?.access_token) sb.realtime.setAuth(s.access_token);
-    });
+    }).data.subscription;
     return session.user.id;
   })().catch((e) => {
     sessionPromise = null;
     throw e;
   });
   return sessionPromise;
+}
+
+/**
+ * 이 기기의 로그인 세션을 지운다 (공용 기기 정리). 다음 접속 때 새 익명 사용자로 시작한다.
+ * 네트워크 없이도 동작하도록 scope: "local" 로 로그아웃하고, 저장소에 남은 세션 키도 직접 지운다.
+ */
+export async function resetSession(): Promise<void> {
+  sessionPromise = null;
+  authSub?.unsubscribe();
+  authSub = null;
+  if (isSupabaseConfigured) {
+    try {
+      const sb = supabase();
+      sb.removeAllChannels();
+      await sb.auth.signOut({ scope: "local" });
+    } catch {
+      /* 오프라인 등: 아래에서 저장소를 직접 정리 */
+    }
+  }
+  storageKeys("local")
+    .filter((k) => k.startsWith(STORAGE_KEYS.authPrefix))
+    .forEach((k) => storageRemove("local", k));
 }

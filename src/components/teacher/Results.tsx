@@ -53,7 +53,7 @@ export function Results({ roomId }: { roomId: string }) {
         const a = parseAmountText(c);
         return a != null && a.value === p.state.target_ml && a.measure === unit;
       }).length;
-      const size = p.final_cards.length || 2;
+      const size = p.final_cards.length || data.room.settings.handSize || 2;
       const firstTry = p.attempts[0]?.correct ?? false;
       const fmt = (n: number) => formatAmount(n, unit);
       return { p, wrong, types, matching, size, firstTry, fmt };
@@ -229,7 +229,7 @@ export function Results({ roomId }: { roomId: string }) {
                     <span className="w-6 font-display text-lg">{rp.rank}</span>
                     <Animal id={p.avatar} size={26} />
                     <span className="flex-1 truncate">{p.name}</span>
-                    <span className="text-sm">{rp.missionCompleted ? "완료" : `${rp.matchingCards}/${rows.find((x) => x.p.id === rp.id)?.size ?? 2}`}</span>
+                    <span className="text-sm">{rp.missionCompleted ? "완료" : `${rp.matchingCards}/${rows.find((x) => x.p.id === rp.id)?.size ?? s.handSize ?? 2}`}</span>
                   </li>
                 );
               })}

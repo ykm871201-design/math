@@ -1,12 +1,32 @@
 "use client";
 
-import { Parchment, Toggle, toast, useMounted } from "@/components/ui/kit";
-import { setPrefs, usePrefs } from "@/lib/prefs";
+import { useState } from "react";
+import { Parchment, Toggle, useMounted } from "@/components/ui/kit";
+import { resetPrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { play, startMusic, stopMusic } from "@/lib/sound";
+import { STORAGE_KEYS, storageRemove } from "@/lib/storage";
+import { resetSession } from "@/lib/supabase/client";
+
+/**
+ * 공용 기기 정리: 학생 접속 정보(마지막 이름·캐릭터, 익명 로그인 세션, 화면 설정)만 지운다.
+ * 교사가 만든 방의 관리 키(potion-admin-keys)는 지우지 않는다 — 지우면 그 방을 다시 관리할 수 없다.
+ */
+async function clearDevice() {
+  storageRemove("local", STORAGE_KEYS.lastJoin);
+  storageRemove("session", STORAGE_KEYS.dismissedMatch);
+  storageRemove("session", STORAGE_KEYS.newRoom);
+  stopMusic();
+  resetPrefs();
+  await resetSession();
+  // 메모리에 남은 화면 상태(구독·캐시·Supabase 클라이언트)까지 버려야 하므로 router.push가 아니라 전체 새로 고침으로 첫 화면을 연다.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- 의도한 전체 새로 고침
+  window.location.assign("/");
+}
 
 export function SettingsPanel() {
   const p = usePrefs();
   const mounted = useMounted();
+  const [clearing, setClearing] = useState(false);
   if (!mounted) return null;
   return (
     <Parchment className="p-5">
@@ -52,19 +72,23 @@ export function SettingsPanel() {
       <div className="py-1.5">
         <div className="font-display text-lg">이 기기의 게임 기록 지우기</div>
         <div className="mb-2 text-sm text-wood">
-          공용 기기를 다른 학생이 쓸 때 눌러 주세요. 이 기기에 남은 접속 정보만 지워지고, 선생님 화면의 결과는 남아 있어요.
+          공용 기기를 다른 학생이 쓸 때 눌러 주세요. 이 기기에 남은 학생 접속 정보만 지워지고, 선생님 화면의 결과와 선생님의
+          게임방 관리 키는 남아 있어요.
         </div>
         <button
           className="btn btn-red btn-sm"
-          onClick={() => {
+          disabled={clearing}
+          onClick={async () => {
             if (!confirm("이 기기의 접속 정보를 지울까요? 참여 중이던 게임방에는 다시 이름을 적고 들어가야 해요.")) return;
-            Object.keys(localStorage)
-              .filter((k) => k.startsWith("potion-"))
-              .forEach((k) => localStorage.removeItem(k));
-            toast("지웠어요!", "good");
+            setClearing(true);
+            try {
+              await clearDevice();
+            } catch {
+              setClearing(false);
+            }
           }}
         >
-          접속 정보 지우기
+          {clearing ? "지우는 중…" : "접속 정보 지우기"}
         </button>
       </div>
     </Parchment>

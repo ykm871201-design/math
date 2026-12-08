@@ -6,6 +6,7 @@ import { Sparkles } from "lucide-react";
 import { ConfigMissing, Parchment, Toggle, toast } from "@/components/ui/kit";
 import { SettingsForm } from "@/components/teacher/SettingsForm";
 import { saveAdminKey } from "@/lib/adminKeys";
+import { STORAGE_KEYS, storageSet } from "@/lib/storage";
 import { DEFAULT_SETTINGS, clampSettings, type GameMode, type RoomSettings } from "@/lib/game/settings";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { GameError, rpc } from "@/lib/supabase/rpc";
@@ -30,7 +31,7 @@ export function CreateRoom() {
         p_dev: dev,
       });
       saveAdminKey(r.room_id, r.room_code, r.admin_key);
-      sessionStorage.setItem("potion-new-room", r.room_id);
+      storageSet("session", STORAGE_KEYS.newRoom, r.room_id);
       router.push(`/teacher/room/${r.room_id}`);
     } catch (e) {
       toast(e instanceof GameError ? e.friendly : "만들지 못했어요.", "bad");

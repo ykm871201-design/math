@@ -106,33 +106,78 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
     if (!enabled || !subKey) return;
     let ch: RealtimeChannel | null = null;
     let cancelled = false;
-    (async () => {
-      await ensureSession();
+    let attempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const drop = () => {
+      const old = ch;
+      ch = null;
+      if (old) void supabase().removeChannel(old).catch(() => undefined);
+    };
+
+    // 연결이 끊기면 지수 백오프(1s, 2s, 4s … 최대 30s + 무작위 여유)로 다시 구독한다.
+    const scheduleRetry = () => {
+      if (cancelled || retryTimer) return;
+      const base = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
+      attempt += 1;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void connect();
+      }, base + Math.floor(Math.random() * 500));
+    };
+
+    const connect = async () => {
+      if (cancelled) return;
+      drop();
+      try {
+        await ensureSession();
+      } catch {
+        setRealtimeOk(false);
+        scheduleRetry();
+        return;
+      }
       if (cancelled) return;
       const sb = supabase();
-      ch = sb.channel("sig-" + Math.random().toString(36).slice(2));
+      const mine = sb.channel("sig-" + Math.random().toString(36).slice(2));
+      ch = mine;
       for (const s of subKey.split("|")) {
         const [table, filter] = s.split(":");
-        ch.on("postgres_changes", { event: "*", schema: "public", table, filter }, (p) => {
+        mine.on("postgres_changes", { event: "*", schema: "public", table, filter }, (p) => {
           const ver = Number((p.new as { version?: number })?.version ?? 0);
           if (table === "player_signals") seen.current.player = Math.max(seen.current.player, ver);
           else if (table === "room_signals") seen.current.room = Math.max(seen.current.room, ver);
           refresh();
         });
       }
-      ch.subscribe((status) => {
-        if (cancelled) return;
+      mine.subscribe((status) => {
+        if (cancelled || ch !== mine) return; // 이미 교체된 채널의 소식은 무시
         if (status === "SUBSCRIBED") {
+          attempt = 0;
           setRealtimeOk(true);
           refresh(); // 구독 전 사이에 바뀐 내용 반영
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setRealtimeOk(false);
+          scheduleRetry();
         }
       });
-    })().catch(() => setRealtimeOk(false));
+    };
+
+    const onOnline = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      attempt = 0;
+      void connect();
+    };
+
+    void connect();
+    window.addEventListener("online", onOnline);
     return () => {
       cancelled = true;
-      if (ch) void supabase().removeChannel(ch);
+      if (retryTimer) clearTimeout(retryTimer);
+      window.removeEventListener("online", onOnline);
+      drop();
     };
   }, [enabled, subKey, refresh]);
 
@@ -145,12 +190,15 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
   useEffect(() => {
     if (!enabled) return;
     let stop = false;
-    let t: ReturnType<typeof setTimeout>;
+    let inBeat = false;
+    let t: ReturnType<typeof setTimeout> | undefined;
     const beat = async () => {
-      if (stop) return;
+      if (stop || inBeat) return; // 이전 하트비트가 아직 진행 중이면 겹치지 않게
+      inBeat = true;
       try {
         if (hbRef.current) {
           const hb = await hbRef.current();
+          if (stop) return;
           const missedRoom = hb.room_version > seen.current.room;
           const missedPlayer = hb.player_version != null && hb.player_version > seen.current.player;
           seen.current.room = Math.max(seen.current.room, hb.room_version);
@@ -161,12 +209,16 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
         }
       } catch {
         /* 다음 주기에 다시 */
+      } finally {
+        inBeat = false;
       }
+      if (stop) return;
+      clearTimeout(t);
       t = setTimeout(beat, document.hidden ? opts.pollMs * 2 : opts.pollMs);
     };
     t = setTimeout(beat, hbRef.current ? 300 : opts.pollMs);
     const onVis = () => {
-      if (!document.hidden) {
+      if (!document.hidden && !inBeat) {
         clearTimeout(t);
         void beat();
       }
@@ -209,15 +261,21 @@ export function useCountdown(deadline: string | null | undefined, serverNow: () 
 export function useDeadlineTick(roomId: string | null, deadline: string | null | undefined, serverNow: () => number, onDone: () => void) {
   useEffect(() => {
     if (!roomId || !deadline) return;
-    const ms = Date.parse(deadline) - serverNow() + 400;
+    let alive = true;
+    // 반 전체가 같은 순간에 tick을 보내지 않도록 200~1500ms 무작위로 흩어 보낸다.
+    const jitter = 200 + Math.floor(Math.random() * 1300);
+    const ms = Date.parse(deadline) - serverNow() + jitter;
     const t = setTimeout(async () => {
       try {
         await rpc("tick", { p_room_id: roomId });
       } catch {
         /* 하트비트가 다시 처리 */
       }
-      onDone();
-    }, Math.max(200, ms));
-    return () => clearTimeout(t);
+      if (alive) onDone();
+    }, Math.max(jitter, ms));
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
   }, [roomId, deadline, serverNow, onDone]);
 }

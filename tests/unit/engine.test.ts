@@ -6,10 +6,11 @@ import {
   generateConvertQuestion,
   isValidMainQuestion,
   needsRegroup,
+  questionSignature,
   questionText,
   type Difficulty,
 } from "@/lib/game/questions";
-import { cardMatches, clampHandSize, createRoundDeal, isHandComplete, matchCount, targetOf, validateDeal } from "@/lib/game/deck";
+import { cardMatches, clampHandSize, createRoundDeal, fallbackValue, isHandComplete, matchCount, targetOf, validateDeal } from "@/lib/game/deck";
 import { mulberry32 } from "@/lib/game/random";
 import { judgeRps, RPS_CHOICES, computerChoice } from "@/lib/game/rps";
 import { assignTeams, balancedTeamSizes } from "@/lib/game/teams";
@@ -95,8 +96,8 @@ describe("문제 생성", () => {
     const sigs = new Set<string>();
     for (let i = 0; i < 30; i++) {
       const q = generateCalcQuestion(rng, { difficulty: "normal", avoidSignatures: sigs });
-      expect(sigs.has(`${q.kind}:${q.a}:${q.b}`)).toBe(false);
-      sigs.add(`${q.kind}:${q.a}:${q.b}`);
+      expect(sigs.has(questionSignature(q))).toBe(false);
+      sigs.add(questionSignature(q));
     }
   });
   it("단위 변환 문제", () => {
@@ -307,5 +308,53 @@ describe("무게(kg·g) 표기와 조사", () => {
     }
     const c = generateConvertQuestion(mulberry32(3), 100, "weight");
     expect(["to_g", "to_kgg"]).toContain(c.kind);
+  });
+});
+
+describe("문제 중복 방지·안전한 값 (리뷰 반영)", () => {
+  it("questionSignature 는 들이와 무게를 구분하고, 배부 엔진과 같은 키를 쓴다", () => {
+    const base = { kind: "add" as const, a: 1200, b: 3400 };
+    expect(questionSignature({ ...base, measure: "volume" })).not.toBe(questionSignature({ ...base, measure: "weight" }));
+    expect(questionSignature(base)).toBe(questionSignature({ ...base, measure: "volume" }));
+    // 생성기는 피해야 할 키를 실제로 피한다
+    const rng = mulberry32(3);
+    const first = generateCalcQuestion(rng, { difficulty: "normal", step: 100, measure: "weight" });
+    const avoid = new Set([questionSignature(first)]);
+    for (let i = 0; i < 50; i++) {
+      const q = generateCalcQuestion(rng, { difficulty: "normal", step: 100, measure: "weight", avoidSignatures: avoid });
+      expect(questionSignature(q)).not.toBe(questionSignature(first));
+    }
+  });
+
+  it("배부 엔진은 같은 문제(같은 단위·식)를 두 학생에게 내지 않는다", () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const players = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}` }));
+      const deal = createRoundDeal(players, mulberry32(seed), { difficulty: "mixed", step: 100, handSize: 5, measure: "mixed" });
+      const sigs = players.map((p) => questionSignature(deal.questions[p.id]));
+      expect(new Set(sigs).size).toBe(sigs.length);
+    }
+  });
+
+  it("혼자 플레이 대체 카드 값은 범위 [100, 9900] 안이고 목표·서로와 다르다", () => {
+    for (const t of [1000, 1800, 5500, 8900, 9800, 9900]) {
+      const vals = [0, 1, 2, 3, 4].map((i) => fallbackValue(t, i));
+      for (const v of vals) {
+        expect(v).toBeGreaterThanOrEqual(100);
+        expect(v).toBeLessThanOrEqual(9900);
+        expect(v).not.toBe(t);
+        expect(v % 100).toBe(t % 100);
+      }
+      expect(new Set(vals).size).toBe(5);
+    }
+    // 10 mL 단위도 유지
+    expect(fallbackValue(9870, 0) % 10).toBe(0);
+  });
+
+  it("1명 배부: 손패 값은 모두 서버 허용 범위(≤ 9990) 안이다", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const deal = createRoundDeal([{ id: "solo" }], mulberry32(seed), { difficulty: "hard", step: 10, handSize: 5, measure: "mixed" });
+      expect(deal.hands.solo).toHaveLength(5);
+      expect(deal.hands.solo.every((c) => c.value >= 100 && c.value <= 9900)).toBe(true);
+    }
   });
 });

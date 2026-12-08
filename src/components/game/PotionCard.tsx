@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { Shield } from "lucide-react";
 import { Potion } from "@/components/art/Potion";
 import { cx } from "@/components/ui/kit";
+import { cardLabel } from "@/lib/game/volume";
 
 export interface CardFace {
   id?: string;
@@ -82,11 +83,12 @@ export function PotionCard({
       </div>
       <div
         className={cx(
-          "w-full whitespace-nowrap rounded-lg bg-white/80 px-0.5 py-0.5 text-center font-display leading-tight tracking-tight text-wood-dark shadow-[inset_0_-2px_0_rgba(0,0,0,.08)]",
+          "w-full rounded-lg bg-white/80 px-0.5 py-0.5 text-center font-display leading-tight tracking-tight text-wood-dark shadow-[inset_0_-2px_0_rgba(0,0,0,.08)] [overflow-wrap:normal] [text-wrap:balance]",
           (card.text?.length ?? 0) > 8 ? s.long : s.text,
         )}
+        data-testid="card-label"
       >
-        {card.text}
+        {card.text ? cardLabel(card.text) : null}
       </div>
     </div>
   );

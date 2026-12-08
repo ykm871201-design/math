@@ -67,8 +67,9 @@ export function computeAnswer(kind: CalcKind, a: number, b: number): number {
   return kind === "add" ? a + b : a - b;
 }
 
-export function questionSignature(q: Pick<CalcQuestion, "kind" | "a" | "b">): string {
-  return `${q.kind}:${q.a}:${q.b}`;
+/** 같은 문제인지 가리는 키. 같은 숫자라도 들이(L·mL)와 무게(kg·g)는 다른 문제다. */
+export function questionSignature(q: Pick<CalcQuestion, "kind" | "a" | "b"> & { measure?: Measure }): string {
+  return `${q.measure ?? "volume"}:${q.kind}:${q.a}:${q.b}`;
 }
 
 /** 받아올림/받아내림 여부 */

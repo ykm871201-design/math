@@ -24,10 +24,16 @@ function phaseLabel(p: TeacherPlayer): { text: string; cls: string; icon: ReactN
 
 export function StudentBoard({ v, act }: { v: TeacherView; act: TAct }) {
   const [openId, setOpenId] = useState<string | null>(null);
-  const groups =
+  const handSize = v.round?.settings?.handSize ?? v.room.settings.handSize ?? 2;
+  const groups: { key: string; title: string; avatar: string | undefined; color: string; players: typeof v.players }[] =
     v.room.mode === "team" && v.teams.length
       ? v.teams.map((t) => ({ key: t.id, title: t.name, avatar: t.avatar, color: t.color, players: v.players.filter((p) => p.team_id === t.id) }))
       : [{ key: "all", title: "학생", avatar: undefined, color: "#805438", players: v.players }];
+  if (v.room.mode === "team" && v.teams.length) {
+    const teamIds = new Set(v.teams.map((t) => t.id));
+    const noTeam = v.players.filter((p) => p.team_id === null || !teamIds.has(p.team_id));
+    if (noTeam.length) groups.push({ key: "no-team", title: "모둠 없음", avatar: undefined, color: "#805438", players: noTeam });
+  }
   const open = v.players.find((p) => p.id === openId) ?? null;
   return (
     <section className="parchment rounded-3xl p-3">
@@ -45,7 +51,7 @@ export function StudentBoard({ v, act }: { v: TeacherView; act: TAct }) {
                 const ph = phaseLabel(p);
                 const s = p.state;
                 const match = s ? s.hand.filter((c) => sameCard(c, s.target_ml, s.target_unit ?? "volume")).length : 0;
-                const size = s?.hand.length || 2;
+                const size = s?.hand.length || handSize;
                 return (
                   <li key={p.id}>
                     <button

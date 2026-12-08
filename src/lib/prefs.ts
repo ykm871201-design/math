@@ -47,6 +47,18 @@ export function applyPrefsToDocument(p: Prefs = getPrefs()) {
   document.documentElement.dataset.bigtext = p.bigText ? "1" : "0";
 }
 
+/** 저장된 설정을 지우고 기본값으로 되돌린다 (공용 기기 정리). 메모리 캐시도 비우고 화면에 알린다. */
+export function resetPrefs() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* 저장 불가 환경 */
+  }
+  cache = null;
+  applyPrefsToDocument(getPrefs());
+  listeners.forEach((l) => l());
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);

@@ -53,6 +53,13 @@ export function collectErrors(page: Page, name: string, into: string[]) {
     if (m.type() === "error") into.push(`[${name}] ${m.text()}`);
   });
   page.on("pageerror", (e) => into.push(`[${name}] ${e.message}`));
+  // 실패한 RPC는 어떤 함수가 어떤 코드로 실패했는지 함께 남긴다(원인 파악용)
+  page.on("response", async (r) => {
+    if (r.status() < 400 || !r.url().includes("/rest/v1/rpc/")) return;
+    const fn = r.url().split("/rest/v1/rpc/")[1]?.split("?")[0];
+    const body = await r.text().catch(() => "");
+    into.push(`[${name}] RPC ${fn} ${r.status()} ${body.slice(0, 200)}`);
+  });
 }
 
 export async function newPage(browser: Browser, name: string, errors: string[], opts: BrowserContextOptions = {}) {

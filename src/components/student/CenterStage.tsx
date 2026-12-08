@@ -11,8 +11,10 @@ import { cx, toast } from "@/components/ui/kit";
 import { useCountdown, useDeadlineTick } from "@/lib/live";
 import { AnswerInput } from "@/components/game/Calc";
 import { convertAnswerFormat, convertMeasure } from "@/lib/game/questions";
-import { measureOf, unitFact } from "@/lib/game/volume";
+import { josa, measureOf, unitFact } from "@/lib/game/volume";
+import { uuidv4 } from "@/lib/uuid";
 import { play } from "@/lib/sound";
+import { STORAGE_KEYS, storageGet, storageSet } from "@/lib/storage";
 import type { RpsChoice } from "@/lib/game/rps";
 import type { StudentView } from "@/lib/types";
 import type { Act } from "./StudentGame";
@@ -35,23 +37,21 @@ export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; ac
   const m = v.match;
   const [supplyOpen, setSupplyOpen] = useState(false);
   // 확인한 대결 결과는 새로고침해도 다시 띄우지 않는다
-  const [dismissed, setDismissedState] = useState<string | null>(() => {
-    try {
-      return sessionStorage.getItem("potion-dismissed-match");
-    } catch {
-      return null;
-    }
-  });
+  const [dismissed, setDismissedState] = useState<string | null>(() => storageGet("session", STORAGE_KEYS.dismissedMatch));
   const setDismissed = (id: string) => {
     setDismissedState(id);
-    try {
-      sessionStorage.setItem("potion-dismissed-match", id);
-    } catch {}
+    storageSet("session", STORAGE_KEYS.dismissedMatch, id);
   };
   const playing = v.round?.status === "playing";
 
   // 마감 시각 지나면 서버 정비
-  useDeadlineTick(v.room.id, m?.status === "choosing" ? m.selection_deadline : m?.status === "exchange" ? m.exchange_deadline : null, serverNow, refresh);
+  // (일시정지 중에는 마감 시각이 멈춰 있으므로 요청하지 않는다)
+  useDeadlineTick(
+    v.room.id,
+    !playing ? null : m?.status === "choosing" ? m.selection_deadline : m?.status === "exchange" ? m.exchange_deadline : null,
+    serverNow,
+    refresh,
+  );
 
   const showMatch = m && !(m.status !== "choosing" && m.status !== "exchange" && dismissed === m.id);
 
@@ -156,6 +156,9 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
   const m = v.match!;
   const s = v.state!;
   const [busy, setBusy] = useState(false);
+  // 교환 문제를 맞힌 대결: 화면이 새 상태(카드 고르기)로 바뀔 때까지 다시 제출하지 못하게
+  const [quizSolvedFor, setQuizSolvedFor] = useState<string | null>(null);
+  const playing = v.round?.status === "playing";
   const selLeft = useCountdown(m.status === "choosing" ? m.selection_deadline : null, serverNow, v.round?.status === "paused" ? v.round.paused_at : null);
   const exLeft = useCountdown(m.status === "exchange" ? m.exchange_deadline : null, serverNow, v.round?.status === "paused" ? v.round.paused_at : null);
   const lastTick = useRef<number | null>(null);
@@ -183,13 +186,6 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
       <div className={cx("w-full items-center justify-center gap-4 sm:gap-8", m.status === "exchange" && m.i_won ? "hidden" : "flex")}>
         <Fighter avatar={v.me.avatar} name="나" side="left" mood={myMood} />
         <div className="font-display text-4xl text-berry">VS</div>
-        {m.status === "choosing" && (
-          <div className="order-[99] flex gap-1" aria-label="상대의 뒤집힌 카드">
-            {opp.cards.map((c, i) => (
-              <PotionCard key={i} card={{ hidden: true, protected: c.protected }} size="xs" />
-            ))}
-          </div>
-        )}
         <Fighter
           avatar={opp.avatar}
           name={opp.name}
@@ -199,6 +195,14 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
           badge={!opp.is_computer && opp.online === false ? <span className="chip bg-parchment text-xs">연결 끊김</span> : undefined}
         />
       </div>
+      {m.status === "choosing" && opp.cards.length > 0 && (
+        // 카드가 5장이어도 대결 줄이 넘치지 않도록 별도 줄에 (좁으면 줄바꿈)
+        <div className="flex max-w-full flex-wrap justify-center gap-1" aria-label={`${opp.name}의 뒤집힌 카드 ${opp.cards.length}장`}>
+          {opp.cards.map((c, i) => (
+            <PotionCard key={i} card={{ hidden: true, protected: c.protected }} size="xs" />
+          ))}
+        </div>
+      )}
 
       {m.status === "choosing" && (
         <>
@@ -211,7 +215,7 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
               {m.my_choice ? (m.opponent_chosen ? "결과를 확인하는 중…" : "상대가 고르기를 기다리는 중…") : "가위·바위·보 중 하나를 골라요!"}
             </p>
           </div>
-          <RpsPicker value={m.my_choice} onPick={choose} disabled={!!m.my_choice || busy || v.round?.status !== "playing"} />
+          <RpsPicker value={m.my_choice} onPick={choose} disabled={!!m.my_choice || busy || !playing} />
           {!m.my_choice && <p className="text-sm text-wood">시간 안에 고르지 않으면 자동으로 골라져요.</p>}
         </>
       )}
@@ -220,26 +224,39 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
 
       {m.status === "exchange" && m.i_won && m.quiz_pending && m.quiz && (
         <ExchangeQuiz
+          key={m.id}
           quiz={m.quiz}
           oppName={opp.name}
           oppCards={opp.cards.length}
           seconds={exLeft}
           total={v.room.settings.exchangeSeconds + QUIZ_EXTRA_SEC}
-          busy={busy}
+          busy={busy || quizSolvedFor === m.id || !playing}
           onAnswer={async (total) => {
-            const r = await act<{ correct: boolean }>("answer_exchange_quiz", { p_match_id: m.id, p_answer: total });
-            if (r?.correct) {
-              play("correct");
-              toast("정답! 이제 가져올 카드를 골라요.", "good");
-            } else if (r) {
-              play("wrong");
-              toast(`다시 생각해 봐요. ${unitFact(convertMeasure(m.quiz!.kind))}예요!`, "bad");
+            if (busy || quizSolvedFor === m.id) return;
+            setBusy(true);
+            try {
+              const r = await act<{ correct: boolean }>("answer_exchange_quiz", { p_match_id: m.id, p_answer: total });
+              if (r?.correct) {
+                setQuizSolvedFor(m.id);
+                play("correct");
+                toast("정답! 이제 가져올 카드를 골라요.", "good");
+              } else if (r) {
+                play("wrong");
+                const qm = convertMeasure(m.quiz!.kind);
+                toast(`다시 생각해 봐요. ${unitFact(qm)}${josa(qm, "is")}!`, "bad");
+              }
+            } finally {
+              setBusy(false);
             }
           }}
           onSkip={async () => {
+            if (busy) return;
             setBusy(true);
-            await act("skip_exchange", { p_match_id: m.id });
-            setBusy(false);
+            try {
+              await act("skip_exchange", { p_match_id: m.id });
+            } finally {
+              setBusy(false);
+            }
           }}
         />
       )}
@@ -250,16 +267,24 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
           myCards={s.hand}
           seconds={exLeft}
           total={v.room.settings.exchangeSeconds}
-          busy={busy}
+          busy={busy || !playing}
           onConfirm={async (take, give) => {
+            if (busy) return;
             setBusy(true);
-            await act("exchange_cards", { p_match_id: m.id, p_take_card: take, p_give_card: give, p_request_id: crypto.randomUUID() });
-            setBusy(false);
+            try {
+              await act("exchange_cards", { p_match_id: m.id, p_take_card: take, p_give_card: give, p_request_id: uuidv4() });
+            } finally {
+              setBusy(false);
+            }
           }}
           onSkip={async () => {
+            if (busy) return;
             setBusy(true);
-            await act("skip_exchange", { p_match_id: m.id });
-            setBusy(false);
+            try {
+              await act("skip_exchange", { p_match_id: m.id });
+            } finally {
+              setBusy(false);
+            }
           }}
         />
       )}
@@ -321,7 +346,7 @@ function ExchangeQuiz({
         <CountdownRing seconds={seconds} total={total} />
         <p className="font-display text-xl">이겼어요! 문제를 맞히면 {oppName}의 카드 1장을 가져올 수 있어요.</p>
       </div>
-      <div className="flex gap-1" aria-label="아직 뒤집혀 있는 상대 카드">
+      <div className="flex flex-wrap justify-center gap-1" aria-label="아직 뒤집혀 있는 상대 카드">
         {Array.from({ length: oppCards }, (_, i) => (
           <PotionCard key={i} card={{ hidden: true }} size="xs" />
         ))}
@@ -329,8 +354,13 @@ function ExchangeQuiz({
       <p className="rounded-2xl bg-white/70 px-4 py-2 font-display text-2xl" data-testid="exchange-quiz-text">
         {quiz.text}
       </p>
-      <AnswerInput format={convertAnswerFormat(quiz.kind)} onSubmit={onAnswer} disabled={busy} />
-      {quiz.wrong > 0 && <p className="text-sm text-wood">틀린 횟수 {quiz.wrong}번 · {unitFact(convertMeasure(quiz.kind))}예요.</p>}
+      <AnswerInput key={quiz.text} format={convertAnswerFormat(quiz.kind)} onSubmit={onAnswer} disabled={busy} />
+      {quiz.wrong > 0 && (
+        <p className="text-sm text-wood">
+          틀린 횟수 {quiz.wrong}번 · {unitFact(convertMeasure(quiz.kind))}
+          {josa(convertMeasure(quiz.kind), "is")}.
+        </p>
+      )}
       <button className="btn btn-paper btn-sm" onClick={onSkip} disabled={busy}>
         이번에는 카드를 바꾸지 않을래요
       </button>

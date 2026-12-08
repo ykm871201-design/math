@@ -19,6 +19,7 @@ export function SidePanel({ v }: { v: StudentView }) {
 
 function TeamBox({ v }: { v: StudentView }) {
   const t = v.team!;
+  const size = v.state?.hand_size ?? v.room.settings.handSize ?? 2;
   return (
     <section className="parchment rounded-3xl p-3">
       <h2 className="mb-2 flex items-center gap-2 text-lg">
@@ -33,7 +34,7 @@ function TeamBox({ v }: { v: StudentView }) {
             {m.mission_completed ? (
               <span className="chip border-leaf-dark bg-leaf text-white"><Check size={14} /> 완료</span>
             ) : m.question_completed ? (
-              <span className="chip bg-ice/60">{m.progress != null ? `모으는 중 ${m.progress}/2` : "모으는 중"}</span>
+              <span className="chip bg-ice/60">{m.progress != null ? `모으는 중 ${m.progress}/${size}` : "모으는 중"}</span>
             ) : (
               <span className="chip bg-parchment-dark"><Calculator size={14} /> 계산 중</span>
             )}

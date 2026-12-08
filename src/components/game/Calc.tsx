@@ -32,11 +32,21 @@ export interface QView {
  * 계산 카드와 답 칸이 같은 칸 너비(em)를 써서, 위아래로 L는 L끼리, mL는 mL끼리 줄이 맞는다.
  */
 const GRID_COLS = "1em 1.7em 1.45em 2.9em 1.6em";
-const GRID_SIZE = "text-[22px] min-[380px]:text-[25px] sm:text-[27px]";
-const GRID_SIZE_COMPACT = "text-[19px] sm:text-[21px]";
+/** 세로셈 전체 너비(em): 1 + 1.7 + 1.45 + 2.9 + 1.6 */
+const GRID_EM = 8.65;
+/**
+ * 글자 크기 상한(rem 기준 → '글자 크게' 설정을 따른다). 실제 크기는 아래 gridStyle 에서
+ * 가장 가까운 @container(미션 칸) 너비에 맞춰 줄어들어, 좁은 태블릿 사이드바에서도 넘치지 않는다.
+ */
+const GRID_SIZE = "[--calc-max:1.375rem] min-[380px]:[--calc-max:1.5625rem] sm:[--calc-max:1.6875rem]";
+const GRID_SIZE_COMPACT = "[--calc-max:1.1875rem] sm:[--calc-max:1.3125rem]";
+const GRID_SIZE_BIG = "sm:[--calc-max:1.875rem]";
 
-function gridStyle(): CSSProperties {
-  return { gridTemplateColumns: GRID_COLS };
+/** 계산 카드의 테두리·안쪽 여백(약 22px)과 여유를 뺀 너비에 세로셈이 들어가도록 */
+const FIT_FONT = `min(var(--calc-max, 1.6875rem), calc((100cqw - 1.75rem) / ${GRID_EM + 0.15}))`;
+
+function gridStyle(fit = true): CSSProperties {
+  return fit ? { gridTemplateColumns: GRID_COLS, fontSize: FIT_FONT } : { gridTemplateColumns: GRID_COLS };
 }
 
 function Num({ n, className }: { n: number | null; className?: string }) {
@@ -75,7 +85,7 @@ export function QuestionCard({ q, solved, target, compact }: { q: QView; solved?
         <AmountRow sign={<span className="text-berry">{calcSymbol(q.kind)}</span>} value={q.b} format={q.bFormat} />
         <span className="col-span-5 my-1 border-t-[3px] border-wood-dark/70" aria-hidden />
         {solved && target != null && (
-          <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="col-span-5 grid items-baseline rounded-xl bg-leaf/15 py-0.5 text-leaf-dark" style={gridStyle()}>
+          <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="col-span-5 grid items-baseline rounded-xl bg-leaf/15 py-0.5 text-leaf-dark" style={gridStyle(false)}>
             <AmountRow value={target} format={bigFormat(m)} />
           </motion.div>
         )}
@@ -138,7 +148,7 @@ export function AnswerInput({
         void submit();
       }}
     >
-      <div className={cx("grid w-max items-center gap-y-1 font-display text-wood-dark", compact ? GRID_SIZE_COMPACT : GRID_SIZE, big && "sm:text-[30px]")} style={gridStyle()}>
+      <div className={cx("grid w-max items-center gap-y-1 font-display text-wood-dark", compact ? GRID_SIZE_COMPACT : GRID_SIZE, big && GRID_SIZE_BIG)} style={gridStyle()}>
         <span aria-hidden />
         {smallOnly ? (
           <span className="col-span-3 flex justify-end">
