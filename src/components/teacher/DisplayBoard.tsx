@@ -14,7 +14,7 @@ import type { DisplayView } from "@/lib/types";
 export function DisplayBoard({ roomId }: { roomId: string }) {
   const live = useLiveView<DisplayView>({
     load: () => rpc<DisplayView>("get_display_view", { p_room_id: roomId }),
-    subs: [{ table: "room_signals", filter: `room_id=eq.${roomId}` }],
+    topics: [`room:${roomId}`],
     pollMs: 8000,
   });
   const v = live.data;

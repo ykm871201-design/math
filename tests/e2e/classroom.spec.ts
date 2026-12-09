@@ -21,7 +21,7 @@ test("모둠 대결: 교사·학생 2명·전자칠판이 함께 한 판을 끝�
 
   // 가상 학생을 더하고 모둠을 무작위로 나눈 뒤 시작
   await teacher.getByRole("button", { name: /추가/ }).click();
-  await expect(teacher.getByText(/가상/).first()).toBeVisible();
+  await expect(teacher.getByText("가상", { exact: true }).first()).toBeVisible();
   await teacher.getByRole("button", { name: /무작위로 나누기/ }).click();
   await teacher.waitForTimeout(800);
   await teacher.getByRole("button", { name: /게임 시작/ }).click();
@@ -98,8 +98,9 @@ test("개인 대결: 미션 완료 서버 확인, 교사 개인 메시지", asyn
   const code = await createRoom(teacher, { individual: true });
   const a = await newPage(browser, "학생", errors, { viewport: { width: 1180, height: 820 } });
   await joinAsStudent(a, code, "솔이", 5);
+  await expect(teacher.getByText("솔이").first()).toBeVisible();
   await teacher.getByRole("button", { name: /추가/ }).click();
-  await expect(teacher.getByText(/가상/).first()).toBeVisible();
+  await expect(teacher.getByText("가상", { exact: true }).first()).toBeVisible();
   await teacher.getByRole("button", { name: /게임 시작/ }).click();
   await expect(a.getByText("내 미션")).toBeVisible();
   await answer(a, await readQuestion(a));

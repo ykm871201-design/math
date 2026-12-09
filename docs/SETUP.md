@@ -15,7 +15,7 @@
 
 ## 2단계. 데이터베이스 만들기 (마이그레이션 적용)
 
-`supabase/migrations/` 폴더의 SQL 파일 11개가 표, 보안 규칙(RLS), 게임 함수(RPC)를 모두 만듭니다. 두 방법 중 하나를 고르세요.
+`supabase/migrations/` 폴더의 SQL 파일 12개가 표, 보안 규칙(RLS), 게임 함수(RPC)를 모두 만듭니다. 두 방법 중 하나를 고르세요.
 
 ### 방법 A — Supabase CLI (권장)
 
@@ -52,8 +52,8 @@ npx supabase db push
 
 ## 4단계. 실시간(Realtime) 확인
 
-마이그레이션이 `room_signals`, `room_activity`, `player_signals` 세 표를 실시간 발행 목록(`supabase_realtime`)에 자동으로 추가합니다.
-**Database → Publications → supabase_realtime** 에 세 표가 켜져 있는지만 확인하세요. 꺼져 있으면 켜 주세요.
+실시간 알림은 **비공개 Broadcast** 채널을 씁니다. 마이그레이션이 신호를 보내는 함수와 구독 권한 정책(`realtime.messages`의 `potion_listen`)을 자동으로 만듭니다. 따로 켤 표는 없습니다.
+**Realtime → Settings** 에서 "Allow public access"를 꺼도(비공개 채널만 허용) 앱은 그대로 동작합니다.
 (실시간 연결이 잠시 끊겨도 앱은 몇 초마다 스스로 새로 고치므로 게임은 계속됩니다.)
 
 ## 5단계. (선택) 오래된 기록 매일 정리

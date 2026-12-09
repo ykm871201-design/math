@@ -8,7 +8,7 @@
 | 「서버에서 익명 로그인이 꺼져 있어요」 | Supabase → Authentication → Sign In / Providers → **Allow anonymous sign-ins** 켜기. |
 | 학생 여러 명이 동시에 들어올 때 「들어오는 친구가 너무 많아요」 | 학교 기기가 같은 IP로 나가서 익명 로그인 횟수 제한에 걸림. Authentication → Rate Limits → **anonymous sign-ins per hour**를 300 이상으로. |
 | 방을 만들 때 `Could not find the function ...` 같은 오류 | 마이그레이션이 적용되지 않았거나 일부만 적용됨. [SETUP.md](SETUP.md) 2단계를 처음부터 순서대로. |
-| 화면 변화가 몇 초 늦게 보임 | Realtime이 꺼져 있어 주기적 새로 고침만 동작 중. Database → Publications → `supabase_realtime`에 `room_signals`, `room_activity`, `player_signals`가 켜져 있는지 확인. 학교 방화벽이 WebSocket(wss)을 막는 경우도 있음. |
+| 화면 변화가 몇 초 늦게 보임 | Realtime이 꺼져 있어 주기적 새로 고침만 동작 중. SQL Editor에서 `select policyname from pg_policies where tablename = 'messages' and schemaname = 'realtime';`로 `potion_listen` 정책이 있는지 확인(없으면 `20261209000200_perf_realtime.sql`을 다시 실행). 학교 방화벽이 WebSocket(wss)을 막는 경우도 있음. |
 | 로컬에서 `supabase start`가 실패 | Docker Desktop이 켜져 있는지 확인. 포트 54321~54324를 다른 프로그램이 쓰고 있지 않은지 확인. |
 
 ## 수업 중

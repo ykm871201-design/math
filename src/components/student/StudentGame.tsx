@@ -21,10 +21,7 @@ export type Act = <T = unknown>(fn: string, args?: Record<string, unknown>, opts
 export function StudentGame({ roomId, onLeft }: { roomId: string; onLeft: (why: string) => void }) {
   const live = useLiveView<StudentView>({
     load: () => rpc<StudentView>("get_student_view", { p_room_id: roomId }),
-    subs: (d) => [
-      { table: "room_signals", filter: `room_id=eq.${roomId}` },
-      ...(d?.me.id ? [{ table: "player_signals" as const, filter: `player_id=eq.${d.me.id}` }] : []),
-    ],
+    topics: (d) => [`room:${roomId}`, ...(d?.me.id ? [`player:${d.me.id}` as const] : [])],
     pollMs: 6000,
     heartbeat: () => rpc("heartbeat", { p_room_id: roomId }),
   });

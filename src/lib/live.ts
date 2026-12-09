@@ -5,16 +5,19 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { ensureSession, supabase } from "./supabase/client";
 import { GameError, rpc } from "./supabase/rpc";
 
-export interface SignalSub {
-  table: "room_signals" | "room_activity" | "player_signals";
-  filter: string; // 예: room_id=eq.xxx
-}
+/**
+ * 비공개 Broadcast 채널 주제. DB 함수가 realtime.send로 작은 신호를 보낸다.
+ * - room:<방 id>   방 전체 변화 (상태, 일시정지, 공지, 진행률, 모둠)
+ * - act:<방 id>    교사용 활동 신호 (학생 행동마다)
+ * - player:<학생 id> 내 손패·매칭 변화
+ */
+export type SignalTopic = `room:${string}` | `act:${string}` | `player:${string}`;
 
 interface Options<T> {
   /** 화면 데이터를 다시 받아 오는 함수 (RPC) */
   load: () => Promise<T>;
-  /** Realtime 신호 구독 목록 — 신호가 오면 load를 다시 실행 */
-  subs: SignalSub[] | ((data: T | null) => SignalSub[]);
+  /** Realtime 신호 주제 목록 — 신호가 오면 load를 다시 실행 */
+  topics: SignalTopic[] | ((data: T | null) => SignalTopic[]);
   /** 놓친 신호를 대비한 보조 확인 주기(ms) */
   pollMs: number;
   /** 학생용: 하트비트 RPC (접속 유지 + 서버 정비 + 버전 확인) */
@@ -33,7 +36,7 @@ export interface LiveView<T> {
 }
 
 /**
- * Realtime 신호(작은 버전 행)를 구독하고, 신호가 오면 화면 데이터를 다시 받아 온다.
+ * Realtime Broadcast 신호를 구독하고, 신호가 오면 화면 데이터를 다시 받아 온다.
  * 매초 전체 데이터를 다시 받는 방식이 아니라 변경이 있을 때만 받는다.
  * 하트비트/보조 확인은 Realtime 연결이 끊겼을 때 놓친 변경을 메우기 위한 것.
  */
@@ -99,20 +102,25 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
     if (enabled) void doLoad();
   }, [enabled, doLoad]);
 
-  // Realtime 구독
-  const subList = typeof opts.subs === "function" ? opts.subs(data) : opts.subs;
-  const subKey = subList.map((s) => s.table + ":" + s.filter).join("|");
+  // Realtime 구독 (주제마다 비공개 Broadcast 채널 하나)
+  const topicList = typeof opts.topics === "function" ? opts.topics(data) : opts.topics;
+  const topicKey = topicList.join("|");
   useEffect(() => {
-    if (!enabled || !subKey) return;
-    let ch: RealtimeChannel | null = null;
+    if (!enabled || !topicKey) return;
+    const topics = topicKey.split("|");
+    let chans: RealtimeChannel[] = [];
     let cancelled = false;
     let attempt = 0;
+    let gen = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const drop = () => {
-      const old = ch;
-      ch = null;
-      if (old) void supabase().removeChannel(old).catch(() => undefined);
+    const drop = async () => {
+      const old = chans;
+      chans = [];
+      const sb = supabase();
+      // 같은 주제의 채널이 남아 있으면 supabase-js가 그 채널을 다시 돌려주므로 먼저 확실히 지운다.
+      const stale = sb.getChannels().filter((c) => old.includes(c) || topics.some((t) => c.topic === "realtime:" + t));
+      await Promise.all(stale.map((c) => sb.removeChannel(c).catch(() => undefined)));
     };
 
     // 연결이 끊기면 지수 백오프(1s, 2s, 4s … 최대 30s + 무작위 여유)로 다시 구독한다.
@@ -128,37 +136,43 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
 
     const connect = async () => {
       if (cancelled) return;
-      drop();
+      const my = ++gen;
+      await drop();
       try {
         await ensureSession();
+        await supabase().realtime.setAuth();
       } catch {
+        if (my !== gen) return;
         setRealtimeOk(false);
         scheduleRetry();
         return;
       }
-      if (cancelled) return;
+      if (cancelled || my !== gen) return;
       const sb = supabase();
-      const mine = sb.channel("sig-" + Math.random().toString(36).slice(2));
-      ch = mine;
-      for (const s of subKey.split("|")) {
-        const [table, filter] = s.split(":");
-        mine.on("postgres_changes", { event: "*", schema: "public", table, filter }, (p) => {
-          const ver = Number((p.new as { version?: number })?.version ?? 0);
-          if (table === "player_signals") seen.current.player = Math.max(seen.current.player, ver);
-          else if (table === "room_signals") seen.current.room = Math.max(seen.current.room, ver);
+      const ok = new Set<string>();
+      chans = topics.map((topic) => {
+        const ch = sb.channel(topic, { config: { private: true } });
+        ch.on("broadcast", { event: "sig" }, (msg) => {
+          const ver = Number((msg.payload as { v?: number } | undefined)?.v ?? 0);
+          if (topic.startsWith("player:")) seen.current.player = Math.max(seen.current.player, ver);
+          else if (topic.startsWith("room:")) seen.current.room = Math.max(seen.current.room, ver);
           refresh();
         });
-      }
-      mine.subscribe((status) => {
-        if (cancelled || ch !== mine) return; // 이미 교체된 채널의 소식은 무시
-        if (status === "SUBSCRIBED") {
-          attempt = 0;
-          setRealtimeOk(true);
-          refresh(); // 구독 전 사이에 바뀐 내용 반영
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-          setRealtimeOk(false);
-          scheduleRetry();
-        }
+        ch.subscribe((status) => {
+          if (cancelled || my !== gen) return; // 이미 교체된 채널의 소식은 무시
+          if (status === "SUBSCRIBED") {
+            ok.add(topic);
+            if (ok.size === topics.length) {
+              attempt = 0;
+              setRealtimeOk(true);
+              refresh(); // 구독 전 사이에 바뀐 내용 반영
+            }
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            setRealtimeOk(false);
+            scheduleRetry();
+          }
+        });
+        return ch;
       });
     };
 
@@ -175,11 +189,12 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
     window.addEventListener("online", onOnline);
     return () => {
       cancelled = true;
+      gen += 1;
       if (retryTimer) clearTimeout(retryTimer);
       window.removeEventListener("online", onOnline);
-      drop();
+      void drop();
     };
-  }, [enabled, subKey, refresh]);
+  }, [enabled, topicKey, refresh]);
 
   const realtimeOkRef = useRef(realtimeOk);
   useEffect(() => {
@@ -265,14 +280,24 @@ export function useDeadlineTick(roomId: string | null, deadline: string | null |
     // 반 전체가 같은 순간에 tick을 보내지 않도록 200~1500ms 무작위로 흩어 보낸다.
     const jitter = 200 + Math.floor(Math.random() * 1300);
     const ms = Date.parse(deadline) - serverNow() + jitter;
-    const t = setTimeout(async () => {
+    let t: ReturnType<typeof setTimeout>;
+    // 다른 처리가 서버 잠금을 쥐고 있으면(busy) 잠깐 뒤 두 번까지 다시 요청한다.
+    const run = async (tries: number) => {
+      let busy = false;
       try {
-        await rpc("tick", { p_room_id: roomId });
+        const res = await rpc<{ busy?: boolean }>("tick", { p_room_id: roomId });
+        busy = !!res?.busy;
       } catch {
         /* 하트비트가 다시 처리 */
       }
-      if (alive) onDone();
-    }, Math.max(jitter, ms));
+      if (!alive) return;
+      if (busy && tries < 2) {
+        t = setTimeout(() => void run(tries + 1), 400 + Math.floor(Math.random() * 600));
+        return;
+      }
+      onDone();
+    };
+    t = setTimeout(() => void run(0), Math.max(jitter, ms));
     return () => {
       alive = false;
       clearTimeout(t);

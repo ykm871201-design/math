@@ -55,6 +55,25 @@ export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; ac
 
   const showMatch = m && !(m.status !== "choosing" && m.status !== "exchange" && dismissed === m.id);
 
+  // "친구 만나기"를 누르면 서버 응답을 기다리지 않고 바로 찾는 화면으로 바꾼다.
+  // 응답 뒤 새 화면 데이터가 도착하면 서버 상태를 그대로 따른다. 실패하면 원래 화면으로 돌아간다.
+  const vRef = useRef(v);
+  useEffect(() => {
+    vRef.current = v;
+  }, [v]);
+  const [search, setSearch] = useState<{ after: StudentView | null } | null>(null);
+  const optimisticSearch = !!search && s.phase === "idle" && !showMatch && (search.after === null || search.after === v);
+  const startSearch = async () => {
+    setSearch({ after: null });
+    play("search");
+    const r = await act("request_match");
+    setSearch(r ? { after: vRef.current } : null);
+  };
+  const cancelSearch = () => {
+    setSearch(null);
+    void act("cancel_search");
+  };
+
   return (
     <section className="flex min-h-[400px] flex-col gap-3" aria-label="대결 공간">
       <div className="parchment relative flex flex-1 flex-col items-center justify-center rounded-3xl p-3">
@@ -63,8 +82,8 @@ export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; ac
           <AfterMission v={v} act={act} />
         ) : showMatch ? (
           <MatchView v={v} act={act} serverNow={serverNow} onDismiss={() => setDismissed(m!.id)} />
-        ) : s.phase === "searching" ? (
-          <Searching v={v} act={act} serverNow={serverNow} />
+        ) : s.phase === "searching" || optimisticSearch ? (
+          <Searching v={v} serverNow={serverNow} onCancel={cancelSearch} />
         ) : s.phase === "away" ? (
           <p className="font-display text-2xl">다시 연결하는 중이에요…</p>
         ) : !s.question_completed ? (
@@ -74,7 +93,7 @@ export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; ac
             <p className="text-wood">답을 맞히면 친구를 만나 카드를 바꿀 수 있어요.</p>
           </div>
         ) : (
-          <Idle v={v} act={act} onSupply={() => setSupplyOpen(true)} disabled={!playing} />
+          <Idle v={v} act={act} onFind={startSearch} onSupply={() => setSupplyOpen(true)} disabled={!playing} />
         )}
       </div>
       <HandArea v={v} act={act} />
@@ -83,7 +102,7 @@ export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; ac
   );
 }
 
-function Idle({ v, act, onSupply, disabled }: { v: StudentView; act: Act; onSupply: () => void; disabled: boolean }) {
+function Idle({ v, act, onFind, onSupply, disabled }: { v: StudentView; act: Act; onFind: () => Promise<void>; onSupply: () => void; disabled: boolean }) {
   const s = v.state!;
   const [busy, setBusy] = useState(false);
   const size = s.hand_size ?? 2;
@@ -91,9 +110,11 @@ function Idle({ v, act, onSupply, disabled }: { v: StudentView; act: Act; onSupp
   const complete = s.target_ml != null && s.hand.length === size && s.hand.every((c) => c.value_ml === s.target_ml && measureOf(c.format) === unit);
   const findFriend = async () => {
     setBusy(true);
-    play("search");
-    await act("request_match");
-    setBusy(false);
+    try {
+      await onFind();
+    } finally {
+      setBusy(false);
+    }
   };
   const claim = async () => {
     setBusy(true);
@@ -127,7 +148,7 @@ function Idle({ v, act, onSupply, disabled }: { v: StudentView; act: Act; onSupp
   );
 }
 
-function Searching({ v, act, serverNow }: { v: StudentView; act: Act; serverNow: () => number }) {
+function Searching({ v, serverNow, onCancel }: { v: StudentView; serverNow: () => number; onCancel: () => void }) {
   const since = v.state!.searching_since;
   const [, setT] = useState(0);
   useEffect(() => {
@@ -145,7 +166,7 @@ function Searching({ v, act, serverNow }: { v: StudentView; act: Act; serverNow:
       </div>
       <p className="font-display text-2xl">함께 대결할 친구를 찾고 있어요…</p>
       <p className="text-wood">{secs < 8 ? "잠깐만 기다려요!" : "친구가 없으면 컴퓨터 동물 친구가 와요."}</p>
-      <button className="btn btn-paper" onClick={() => void act("cancel_search")}>
+      <button className="btn btn-paper" onClick={onCancel}>
         <X size={20} /> 그만 찾기
       </button>
     </div>
@@ -173,12 +194,21 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
   const myMood = m.status === "exchange" || m.status === "finished" ? (m.i_won ? "happy" : "sad") : "normal";
   const oppMood = m.status === "exchange" || m.status === "finished" ? (m.i_won ? "sad" : "happy") : "normal";
 
+  // 고른 손은 서버 응답을 기다리지 않고 바로 보여 준다 (실패하면 되돌림)
+  const roundKey = `${m.id}:${m.rps_round}`;
+  const [picked, setPicked] = useState<{ key: string; choice: RpsChoice } | null>(null);
+  const myChoice = m.my_choice ?? (picked?.key === roundKey ? picked.choice : null);
   const choose = async (c: RpsChoice) => {
-    if (busy || m.my_choice) return;
+    if (busy || myChoice) return;
     setBusy(true);
+    setPicked({ key: roundKey, choice: c });
     play("rps");
-    await act("submit_choice", { p_match_id: m.id, p_rps_round: m.rps_round, p_choice: c });
-    setBusy(false);
+    try {
+      const r = await act("submit_choice", { p_match_id: m.id, p_rps_round: m.rps_round, p_choice: c });
+      if (!r) setPicked((p) => (p?.key === roundKey ? null : p));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -212,11 +242,11 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
           <div className="flex items-center gap-3">
             <CountdownRing seconds={selLeft} total={v.room.settings.rpsSeconds} />
             <p className="font-display text-xl">
-              {m.my_choice ? (m.opponent_chosen ? "결과를 확인하는 중…" : "상대가 고르기를 기다리는 중…") : "가위·바위·보 중 하나를 골라요!"}
+              {myChoice ? (m.opponent_chosen ? "결과를 확인하는 중…" : "상대가 고르기를 기다리는 중…") : "가위·바위·보 중 하나를 골라요!"}
             </p>
           </div>
-          <RpsPicker value={m.my_choice} onPick={choose} disabled={!!m.my_choice || busy || !playing} />
-          {!m.my_choice && <p className="text-sm text-wood">시간 안에 고르지 않으면 자동으로 골라져요.</p>}
+          <RpsPicker value={myChoice} onPick={choose} disabled={!!myChoice || busy || !playing} />
+          {!myChoice && <p className="text-sm text-wood">시간 안에 고르지 않으면 자동으로 골라져요.</p>}
         </>
       )}
 

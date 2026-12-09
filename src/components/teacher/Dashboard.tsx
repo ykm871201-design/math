@@ -26,10 +26,7 @@ const STATUS_TEXT: Record<string, string> = { lobby: "학생 모으는 중", pla
 export function Dashboard({ roomId }: { roomId: string }) {
   const live = useLiveView<TeacherView>({
     load: () => rpc<TeacherView>("get_teacher_view", { p_room_id: roomId }),
-    subs: [
-      { table: "room_signals", filter: `room_id=eq.${roomId}` },
-      { table: "room_activity", filter: `room_id=eq.${roomId}` },
-    ],
+    topics: [`act:${roomId}`],
     pollMs: 5000,
   });
   const v = live.data;

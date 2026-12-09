@@ -3,7 +3,8 @@
  * 실행 전: npx supabase start && npx supabase db reset
  */
 import { afterAll, describe, expect, it } from "vitest";
-import { actor, closeDb, db, q, type Actor } from "./helpers";
+import pg from "pg";
+import { actor, closeDb, DB_URL, db, q, type Actor } from "./helpers";
 import { buildStartPayload } from "@/lib/game/startPayload";
 import { DEFAULT_SETTINGS } from "@/lib/game/settings";
 import { mulberry32 } from "@/lib/game/random";
@@ -501,33 +502,70 @@ describe("컴퓨터 대결·시간 초과·실시간 신호", () => {
     expect(cv.state.phase).toBe("idle");
   });
 
-  it("Realtime: 내 신호만 실시간으로 받는다", async () => {
+  it("Realtime(Broadcast): 내 신호만 받고, 남의 채널은 구독할 수 없다", async () => {
     const { teacher, room, students } = await setupRoom("individual", 2);
     await startRound(teacher, room.room_id, 88);
     const [a, b] = students;
     const got: string[] = [];
-    await a.sb.realtime.setAuth((await a.sb.auth.getSession()).data.session!.access_token);
-    const ch = a.sb
-      .channel("t-" + a.pid)
-      .on("postgres_changes", { event: "*", schema: "public", table: "player_signals", filter: `player_id=eq.${a.pid}` }, (p: any) => got.push(p.new.player_id))
-      .on("postgres_changes", { event: "*", schema: "public", table: "room_signals", filter: `room_id=eq.${room.room_id}` }, () => got.push("room"));
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("subscribe timeout")), 15000);
-      ch.subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          clearTimeout(t);
-          resolve();
-        }
+    await a.sb.realtime.setAuth();
+    await teacher.sb.realtime.setAuth();
+    const join = (sb: any, topic: string, onMsg: () => void) =>
+      new Promise<{ ch: any; status: string }>((resolve) => {
+        const ch = sb.channel(topic, { config: { private: true } }).on("broadcast", { event: "sig" }, onMsg);
+        const t = setTimeout(() => resolve({ ch, status: "TIMEOUT" }), 15000);
+        ch.subscribe((status: string) => {
+          if (status === "SUBSCRIBED" || status === "CHANNEL_ERROR") {
+            clearTimeout(t);
+            resolve({ ch, status });
+          }
+        });
       });
-    });
-    await new Promise((r) => setTimeout(r, 800));
-    await solve(a, room.room_id); // a의 신호 + 방 신호
-    await solve(b, room.room_id); // b의 신호(받으면 안 됨) + 방 신호
-    for (let i = 0; i < 40 && !(got.includes(a.pid) && got.includes("room")); i++) await new Promise((r) => setTimeout(r, 250));
+    const mine = await join(a.sb, `player:${a.pid}`, () => got.push(a.pid));
+    const roomCh = await join(a.sb, `room:${room.room_id}`, () => got.push("room"));
+    const act = await join(teacher.sb, `act:${room.room_id}`, () => got.push("act"));
+    expect(mine.status).toBe("SUBSCRIBED");
+    expect(roomCh.status).toBe("SUBSCRIBED");
+    expect(act.status).toBe("SUBSCRIBED");
+    // 다른 학생의 개인 채널, 교사 전용 채널은 거부된다
+    const other = await join(a.sb, `player:${b.pid}`, () => got.push(b.pid));
+    const actDenied = await join(a.sb, `act:${room.room_id}`, () => got.push("act-leak"));
+    expect(other.status).toBe("CHANNEL_ERROR");
+    expect(actDenied.status).toBe("CHANNEL_ERROR");
+
+    await solve(a, room.room_id); // a의 신호 + 방 신호 + 교사 신호
+    await solve(b, room.room_id); // b의 신호(받으면 안 됨)
+    for (let i = 0; i < 40 && !(got.includes(a.pid) && got.includes("room") && got.includes("act")); i++) await new Promise((r) => setTimeout(r, 250));
     expect(got).toContain(a.pid);
     expect(got).toContain("room");
+    expect(got).toContain("act");
     expect(got).not.toContain(b.pid);
-    await a.sb.removeChannel(ch);
+    expect(got).not.toContain("act-leak");
+    for (const c of [mine, roomCh, other, actDenied]) await a.sb.removeChannel(c.ch);
+    await teacher.sb.removeChannel(act.ch);
+  });
+
+  it("하트비트는 방 잠금을 기다리지 않는다", async () => {
+    const { teacher, room, students } = await setupRoom("individual", 2);
+    await startRound(teacher, room.room_id, 89);
+    const [a] = students;
+    // 다른 연결이 방 잠금을 쥐고 있는 동안에도 하트비트와 tick은 바로 끝난다
+    const holder = new pg.Client({ connectionString: DB_URL });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended($1::text, 7))", [room.room_id]);
+      const t0 = Date.now();
+      const hb = await a.rpc<any>("heartbeat", { p_room_id: room.room_id });
+      const tk = await a.rpc<any>("tick", { p_room_id: room.room_id });
+      expect(Date.now() - t0).toBeLessThan(2000);
+      expect(hb.room_version).toBeGreaterThan(0);
+      expect(tk.busy).toBe(true);
+    } finally {
+      await holder.query("rollback");
+      await holder.end();
+    }
+    const tk2 = await a.rpc<any>("tick", { p_room_id: room.room_id });
+    expect(tk2.busy).toBe(false);
   });
 });
 
