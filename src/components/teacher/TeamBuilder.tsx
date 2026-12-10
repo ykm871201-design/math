@@ -5,7 +5,7 @@ import { Hand, ListOrdered, Plus, Shuffle, Trash2, Users } from "lucide-react";
 import { Animal } from "@/components/art/Animal";
 import { cx } from "@/components/ui/kit";
 import { secureRng } from "@/lib/game/random";
-import { TEAM_PRESETS, assignTeams, balancedTeamSizes } from "@/lib/game/teams";
+import { MAX_TEAMS, TEAM_PRESETS, assignTeams, balancedTeamSizes } from "@/lib/game/teams";
 import type { TeacherPlayer, TeacherView } from "@/lib/types";
 import type { TAct } from "./Dashboard";
 
@@ -51,6 +51,7 @@ export function TeamBuilder({ v, act }: { v: TeacherView; act: TAct }) {
 
   const addTeam = async () => {
     const d = current();
+    if (d.length >= MAX_TEAMS) return;
     d.push({ ...preset(d.length), player_ids: [] });
     await act("set_teams", { p_teams: d });
   };
@@ -87,7 +88,7 @@ export function TeamBuilder({ v, act }: { v: TeacherView; act: TAct }) {
         </button>
         {v.teams.length > 0 && (
           <>
-            <button className="btn btn-paper btn-sm" onClick={() => void addTeam()}>
+            <button className="btn btn-paper btn-sm" disabled={v.teams.length >= MAX_TEAMS} onClick={() => void addTeam()}>
               <Plus size={18} /> 모둠 추가
             </button>
             <button className="btn btn-paper btn-sm" onClick={() => void removeEmpty()}>

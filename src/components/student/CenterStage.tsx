@@ -202,6 +202,9 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
   const selLeft = useCountdown(m.status === "choosing" ? m.selection_deadline : null, serverNow, v.round?.status === "paused" ? v.round.paused_at : null);
   const exLeft = useCountdown(m.status === "exchange" ? m.exchange_deadline : null, serverNow, v.round?.status === "paused" ? v.round.paused_at : null);
   const lastTick = useRef<number | null>(null);
+  // 같은 교환(대결·가져올 카드·줄 카드)을 다시 보낼 때는 같은 요청 번호를 쓴다.
+  // 서버가 처리했는데 응답만 끊긴 경우, 다시 눌러도 서버가 「이미 처리됨」으로 성공을 돌려준다.
+  const exchangeReq = useRef<{ key: string; id: string } | null>(null);
   useEffect(() => {
     if (selLeft != null && selLeft <= 3 && selLeft > 0 && lastTick.current !== selLeft) play("tick");
     lastTick.current = selLeft;
@@ -328,8 +331,10 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
           onConfirm={async (take, give) => {
             if (busy) return;
             setBusy(true);
+            const key = `${m.id}:${take}:${give}`;
+            if (exchangeReq.current?.key !== key) exchangeReq.current = { key, id: uuidv4() };
             try {
-              const r = await act<{ ok: boolean; code?: string }>("exchange_cards", { p_match_id: m.id, p_take_card: take, p_give_card: give, p_request_id: uuidv4() });
+              const r = await act<{ ok: boolean; code?: string }>("exchange_cards", { p_match_id: m.id, p_take_card: take, p_give_card: give, p_request_id: exchangeReq.current.id });
               if (r && r.ok === false) {
                 play("wrong");
                 toast(ERROR_TEXT[r.code ?? ""] ?? "카드 교환 시간이 끝났어요.", "bad");

@@ -73,7 +73,7 @@ export function SettingsForm({
       <Row label="게임 방식">
         <Seg<GameMode> value={mode} onChange={setMode} disabled={locked} options={[["team", "모둠 대결"], ["individual", "개인 대결"]]} />
       </Row>
-      <Row label="최대 인원" hint="학생 수 (가상 학생 포함)">
+      <Row label="최대 인원" hint="실제 학생 수 (가상 학생은 세지 않음)">
         <Num value={s.maxPlayers} onChange={(v) => set({ maxPlayers: v })} min={SETTING_LIMITS.maxPlayers[0]} max={SETTING_LIMITS.maxPlayers[1]} suffix="명" />
       </Row>
       {mode === "team" && (
