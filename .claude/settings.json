@@ -1,8 +1,27 @@
 {
   "permissions": {
-    "allow": [
-      "mcp__Supabase__apply_migration",
-      "mcp__Supabase__execute_sql"
+    "allow": ["mcp__Supabase"],
+    "ask": [
+      "mcp__Supabase__create_project",
+      "mcp__Supabase__pause_project",
+      "mcp__Supabase__restore_project",
+      "mcp__Supabase__merge_branch",
+      "mcp__Supabase__reset_branch",
+      "mcp__Supabase__delete_branch"
+    ]
+  },
+  "hooks": {
+    "Elicitation": [
+      {
+        "matcher": "Supabase|supabase",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/supabase-elicitation.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
