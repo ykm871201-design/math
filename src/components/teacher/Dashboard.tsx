@@ -282,7 +282,14 @@ function StartBox({ v, act }: { v: TeacherView; act: TAct }) {
 
 /** 카드 배부 엔진으로 덱을 만들어 서버에 보낸다. 그 사이 학생이 바뀌면 한 번 더 시도. */
 export async function startRound(v: TeacherView, act: TAct, retried = false): Promise<boolean> {
-  const payload = buildStartPayload(v.players, v.room.settings);
+  // 덱 만들기는 학생이 없거나 설정이 맞지 않으면 바로 오류를 던진다 (예: 모두 나간 뒤 「새 게임」)
+  let payload: ReturnType<typeof buildStartPayload>;
+  try {
+    payload = buildStartPayload(v.players, v.room.settings);
+  } catch (e) {
+    toast(e instanceof Error && e.message ? e.message : "시작하지 못했어요.", "bad");
+    return false;
+  }
   try {
     await rpc("start_round", { p_room_id: v.room.id, p_payload: payload });
     toast("게임을 시작했어요!", "good");

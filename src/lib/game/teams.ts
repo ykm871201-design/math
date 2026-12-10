@@ -1,6 +1,9 @@
 /** 모둠 편성 알고리즘: 모둠별 인원 차이를 최소화한다. */
 import { shuffle, type Rng } from "./random";
 
+/** 한 방의 최대 모둠 수. 서버 set_teams 상한과 같다 (최대 40명이 2인 모둠이어도, 가상 학생이 있어도 들어가게). */
+export const MAX_TEAMS = 40;
+
 export const TEAM_PRESETS = [
   { name: "여우 모둠", avatar: "fox", color: "#E0793A" },
   { name: "토끼 모둠", avatar: "rabbit", color: "#E88FA8" },
