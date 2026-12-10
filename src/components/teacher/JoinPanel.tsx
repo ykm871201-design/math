@@ -27,7 +27,11 @@ export function JoinPanel({ v }: { v: TeacherView }) {
         <button
           className="btn btn-paper btn-sm"
           onClick={() => {
-            void navigator.clipboard?.writeText(url).then(() => toast("주소를 복사했어요.", "good"));
+            if (!navigator.clipboard) return toast("이 브라우저에서는 복사할 수 없어요. 주소를 직접 적어 주세요.", "bad");
+            navigator.clipboard.writeText(url).then(
+              () => toast("주소를 복사했어요.", "good"),
+              () => toast("복사하지 못했어요. 주소를 직접 적어 주세요.", "bad"),
+            );
           }}
           aria-label="주소 복사"
         >
@@ -40,7 +44,7 @@ export function JoinPanel({ v }: { v: TeacherView }) {
       <Modal open={big} onClose={() => setBig(false)} wide>
         <div className="flex flex-col items-center gap-3 py-2 text-center">
           <h2 className="text-3xl">{v.room.name}</h2>
-          <QRCodeSVG value={url} size={Math.min(520, typeof window !== "undefined" ? window.innerHeight - 260 : 400)} marginSize={2} fgColor="#233d5b" />
+          <QRCodeSVG value={url} size={Math.max(160, Math.min(520, typeof window !== "undefined" ? window.innerHeight - 260 : 400))} marginSize={2} fgColor="#233d5b" />
           <div className="font-display text-7xl tracking-[0.25em]">{v.room.code}</div>
           <div className="text-lg">{url}</div>
         </div>

@@ -30,6 +30,7 @@
 | `…20261209000100_review_fixes.sql` | 코드 리뷰 반영: 모든 카드 조회에 `round_id` 조건(2판째부터 지난 판 카드가 섞이던 문제), 보호 카드 유일 인덱스를 `(round_id, owner_player_id)`로, 교환 문제가 없는 옛 대결 잠김 해소, NULL 답 거절, 게임 중 모을 카드 수·문제 종류 잠금, 늦게 들어온 학생은 그 판의 설정을 따름, 방 잠금(`_lock_room`)을 읽기보다 먼저, 교사 도움 함수의 학생 소속 확인, 멈춤 중 시간 추가, 보급 상자 답·선택 횟수 제한, 자주 쓰는 조회 인덱스 |
 | `…20261209000200_perf_realtime.sql` | 반응 속도: 하트비트는 방 잠금 없이 접속 시각만 갱신하고 정비는 잠금을 바로 얻을 때만(`_try_maintain`), `tick`은 기다리지 않고 `busy`로 답함, 학생 행동은 매번 전체 정비 대신 시간 종료만 확인. 실시간 알림을 `realtime.send` 비공개 Broadcast로 바꾸고 `realtime.messages` RLS(`can_listen`)로 구독 권한 확인, 신호 표는 Realtime 발행 목록에서 뺌 |
 | `…20261209000300_search_path_perf.sql` | 위에서 다시 만든 내부 함수의 `search_path` 고정 |
+| `…20261210000100_review_round3.sql` | 리뷰 3차: 카드 외래 키 `ON DELETE CASCADE`(방 삭제·만료 정리 오류), 방 만들기 중 정리 실패가 방 만들기를 막지 않음, `peek_room`·`join_room`·`claim_room`은 거절을 `{ok:false, code}`로 돌려 횟수 제한 기록이 되돌려지지 않게(`_rate_ok`, `claim_room`은 참여 코드별로도 제한), 회차별 기록 보존(`game_rounds.game_mode`·`teams`, `player_round_states.team_id`를 시작 때 저장 — 옛 회차는 `legacy`로 표시, 추측 복원 안 함), 잠금 순서 통일(방 잠금 → 학생 행; 하트비트·`leave_room`·`kick_player`, 회수된 학생은 행동 때 자동 복귀 `_return_player`), 마감 시각 검사(`submit_choice`·`answer_exchange_quiz`·`exchange_cards`는 마감 뒤 상태를 바꾸지 않고 `STALE`/`EXCHANGE_CLOSED`), 재개 때 접속 기록도 정지 시간만큼 이동, 같은 이름 이어받기는 재접속 유예 시간 이후(`TAKEOVER_WAIT`), 회수 때 열린 보급 상자 정리·모둠 승리 확인(`_check_team_wins`), `move_player` 잠금·게임 중 거절, 가상 학생 번호 충돌 방지·모둠 배정, `exchange_cards` 중복 요청 범위 한정 |
 
 ### 주요 표
 

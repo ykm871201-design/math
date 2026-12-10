@@ -15,6 +15,8 @@ import { josa, measureOf, unitFact } from "@/lib/game/volume";
 import { uuidv4 } from "@/lib/uuid";
 import { play } from "@/lib/sound";
 import { STORAGE_KEYS, storageGet, storageSet } from "@/lib/storage";
+import { supplyButtonState } from "@/lib/game/supply";
+import { ERROR_TEXT } from "@/lib/supabase/errors";
 import type { RpsChoice } from "@/lib/game/rps";
 import type { StudentView } from "@/lib/types";
 import type { Act } from "./StudentGame";
@@ -63,15 +65,27 @@ export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; ac
   }, [v]);
   const [search, setSearch] = useState<{ after: StudentView | null } | null>(null);
   const optimisticSearch = !!search && s.phase === "idle" && !showMatch && (search.after === null || search.after === v);
+  // 늦게 도착한 「찾기」 응답이 그 사이 누른 「그만 찾기」를 덮어쓰지 않도록 요청마다 번호를 붙인다
+  const searchSeqRef = useRef(0);
+  const cancelBusyRef = useRef(false);
   const startSearch = async () => {
+    const seq = ++searchSeqRef.current;
     setSearch({ after: null });
     play("search");
     const r = await act("request_match");
+    if (seq !== searchSeqRef.current) return;
     setSearch(r ? { after: vRef.current } : null);
   };
-  const cancelSearch = () => {
+  const cancelSearch = async () => {
+    if (cancelBusyRef.current) return;
+    cancelBusyRef.current = true;
+    searchSeqRef.current++;
     setSearch(null);
-    void act("cancel_search");
+    try {
+      await act("cancel_search");
+    } finally {
+      cancelBusyRef.current = false;
+    }
   };
 
   return (
@@ -81,9 +95,9 @@ export function CenterStage({ v, act, serverNow, refresh }: { v: StudentView; ac
         {s.mission_completed ? (
           <AfterMission v={v} act={act} />
         ) : showMatch ? (
-          <MatchView v={v} act={act} serverNow={serverNow} onDismiss={() => setDismissed(m!.id)} />
+          <MatchView key={m!.id} v={v} act={act} serverNow={serverNow} onDismiss={() => setDismissed(m!.id)} />
         ) : s.phase === "searching" || optimisticSearch ? (
-          <Searching v={v} serverNow={serverNow} onCancel={cancelSearch} />
+          <Searching v={v} serverNow={serverNow} onCancel={() => void cancelSearch()} />
         ) : s.phase === "away" ? (
           <p className="font-display text-2xl">다시 연결하는 중이에요…</p>
         ) : !s.question_completed ? (
@@ -107,6 +121,7 @@ function Idle({ v, act, onFind, onSupply, disabled }: { v: StudentView; act: Act
   const [busy, setBusy] = useState(false);
   const size = s.hand_size ?? 2;
   const unit = s.target_unit ?? measureOf(s.question.a_format);
+  const supplyBtn = supplyButtonState(v.room.settings, s.supply);
   const complete = s.target_ml != null && s.hand.length === size && s.hand.every((c) => c.value_ml === s.target_ml && measureOf(c.format) === unit);
   const findFriend = async () => {
     setBusy(true);
@@ -117,13 +132,17 @@ function Idle({ v, act, onFind, onSupply, disabled }: { v: StudentView; act: Act
     }
   };
   const claim = async () => {
+    if (busy) return;
     setBusy(true);
-    const r = await act<{ ok: boolean; code?: string; matching?: number; need?: number }>("claim_mission");
-    if (r && !r.ok) {
-      play("wrong");
-      toast(`아직이에요! 내 목표와 같은 카드가 ${r.matching ?? 0}장이에요. ${r.need ?? size}장을 모두 모아야 해요.`, "bad");
+    try {
+      const r = await act<{ ok: boolean; code?: string; matching?: number; need?: number }>("claim_mission");
+      if (r && !r.ok) {
+        play("wrong");
+        toast(`아직이에요! 내 목표와 같은 카드가 ${r.matching ?? 0}장이에요. ${r.need ?? size}장을 모두 모아야 해요.`, "bad");
+      }
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
   return (
     <div className="flex flex-col items-center gap-4 text-center">
@@ -135,13 +154,13 @@ function Idle({ v, act, onFind, onSupply, disabled }: { v: StudentView; act: Act
         <button className={cx("btn btn-green", complete && v.room.settings.showMatchHints && "animate-glow")} onClick={claim} disabled={busy || disabled}>
           <PartyPopper size={22} /> 미션 완료!
         </button>
-        {v.room.settings.supplyEnabled && (
-          <button className={cx("btn btn-blue", s.supply.eligible && "animate-glow")} onClick={onSupply} disabled={!s.supply.eligible || disabled}>
-            <Gift size={22} /> 보급 상자 {s.supply.eligible ? "열기" : ""}
+        {supplyBtn.show && (
+          <button className={cx("btn btn-blue", supplyBtn.enabled && "animate-glow")} onClick={onSupply} disabled={!supplyBtn.enabled || disabled} data-testid="supply-button">
+            <Gift size={22} /> 보급 상자 {supplyBtn.enabled ? "열기" : ""}
           </button>
         )}
       </div>
-      {v.room.settings.supplyEnabled && !s.supply.eligible && s.supply.remaining > 0 && (
+      {supplyBtn.showWaitHint && (
         <p className="text-sm text-wood">여러 번 지거나 오래 카드를 못 바꾸면 보급 상자가 열려요. (남은 횟수 {s.supply.remaining})</p>
       )}
     </div>
@@ -204,8 +223,12 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
     setPicked({ key: roundKey, choice: c });
     play("rps");
     try {
-      const r = await act("submit_choice", { p_match_id: m.id, p_rps_round: m.rps_round, p_choice: c });
-      if (!r) setPicked((p) => (p?.key === roundKey ? null : p));
+      const r = await act<{ ok: boolean; code?: string; expired?: boolean }>("submit_choice", { p_match_id: m.id, p_rps_round: m.rps_round, p_choice: c });
+      // 오류뿐 아니라 서버가 받아 주지 않은 경우(마감 지남·이미 다음 판)에도 고른 손을 되돌린다
+      if (!r?.ok) {
+        setPicked((p) => (p?.key === roundKey ? null : p));
+        if (r?.expired) toast("고르는 시간이 끝났어요.", "bad");
+      }
     } finally {
       setBusy(false);
     }
@@ -265,8 +288,11 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
             if (busy || quizSolvedFor === m.id) return;
             setBusy(true);
             try {
-              const r = await act<{ correct: boolean }>("answer_exchange_quiz", { p_match_id: m.id, p_answer: total });
-              if (r?.correct) {
+              const r = await act<{ ok?: boolean; correct: boolean; code?: string }>("answer_exchange_quiz", { p_match_id: m.id, p_answer: total });
+              if (r && r.ok === false) {
+                play("wrong");
+                toast(ERROR_TEXT[r.code ?? ""] ?? "카드 교환 시간이 끝났어요.", "bad");
+              } else if (r?.correct) {
                 setQuizSolvedFor(m.id);
                 play("correct");
                 toast("정답! 이제 가져올 카드를 골라요.", "good");
@@ -292,6 +318,7 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
       )}
       {m.status === "exchange" && m.i_won && !m.quiz_pending && (
         <ExchangePicker
+          key={m.id}
           oppName={opp.name}
           oppCards={opp.cards}
           myCards={s.hand}
@@ -302,7 +329,11 @@ function MatchView({ v, act, serverNow, onDismiss }: { v: StudentView; act: Act;
             if (busy) return;
             setBusy(true);
             try {
-              await act("exchange_cards", { p_match_id: m.id, p_take_card: take, p_give_card: give, p_request_id: uuidv4() });
+              const r = await act<{ ok: boolean; code?: string }>("exchange_cards", { p_match_id: m.id, p_take_card: take, p_give_card: give, p_request_id: uuidv4() });
+              if (r && r.ok === false) {
+                play("wrong");
+                toast(ERROR_TEXT[r.code ?? ""] ?? "카드 교환 시간이 끝났어요.", "bad");
+              }
             } finally {
               setBusy(false);
             }

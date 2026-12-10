@@ -225,7 +225,8 @@ export interface DisplayView {
 }
 
 export interface ResultsView {
-  room: { id: string; name: string; mode: "team" | "individual"; code: string; settings: import("./game/settings").RoomSettings };
+  /** mode·settings는 그 회차를 시작할 때의 값. legacy: 기록 보존 이전 회차(당시 모둠 정보 없음) */
+  room: { id: string; name: string; mode: "team" | "individual"; code: string; settings: import("./game/settings").RoomSettings; legacy?: boolean };
   round: TeacherView["round"] & { round_no: number };
   teams: { id: string; name: string; avatar: string; color: string }[];
   players: {

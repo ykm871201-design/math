@@ -224,3 +224,31 @@ test("공용 기기: '접속 정보 지우기'는 학생 정보만 지우고 선
   expect(left.admin, "선생님 관리 키는 지우지 않는다").toContain("secret");
   expect(errors).toEqual([]);
 });
+
+test("선생님: 접속 정보를 지워도 이 기기에 저장된 관리 키로 게임방을 한 번에 다시 가져온다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  // 게임방 만들기
+  await page.goto("/teacher/create");
+  await page.getByRole("button", { name: /게임방 만들기/ }).last().click();
+  await page.waitForURL(/\/teacher\/room\//);
+  const roomId = page.url().split("/teacher/room/")[1].split(/[/?#]/)[0];
+  // 관리 키 창은 기본으로 키를 가린다 (교실 화면에 띄워도 보이지 않게)
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByTestId("admin-key")).toHaveCount(0);
+  await page.getByRole("button", { name: "관리 키 보기" }).click();
+  await expect(page.getByTestId("admin-key")).toBeVisible();
+  // 공용 기기 정리(관리 키는 남김) → 새 익명 계정
+  await page.goto("/settings");
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "접속 정보 지우기" }).click();
+  await page.waitForURL((u) => u.pathname === "/");
+  // 새 계정에서는 「내 게임방」에 없지만, 저장된 방 목록에서 바로 가져올 수 있다
+  await page.goto("/teacher");
+  const box = page.getByTestId("restorable-rooms");
+  await expect(box).toBeVisible();
+  await box.getByRole("button", { name: /다시 가져오기/ }).click();
+  await expect(page.locator(`a[href="/teacher/room/${roomId}"]`)).toBeVisible();
+  await expect(page.getByTestId("restorable-rooms")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

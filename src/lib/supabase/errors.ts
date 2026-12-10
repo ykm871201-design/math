@@ -5,6 +5,7 @@ export const ERROR_TEXT: Record<string, string> = {
   NOT_IN_ROOM: "아직 게임방에 들어오지 않았어요. 참여 코드로 다시 들어와 주세요.",
   KICKED: "선생님이 게임방에서 내보냈어요. 선생님께 여쭤봐요.",
   NAME_TAKEN: "같은 이름(번호)의 친구가 이미 있어요. 번호를 함께 적어 볼까요?",
+  TAKEOVER_WAIT: "같은 이름의 친구가 방금까지 접속해 있었어요. 30초쯤 기다린 뒤 다시 들어와 주세요. (내 이름이 맞는지 확인해요!)",
   NAME_REQUIRED: "이름이나 번호 중 하나는 꼭 적어 주세요.",
   NAME_TOO_LONG: "이름이 너무 길어요. 12글자까지 적을 수 있어요.",
   BAD_NUMBER: "번호는 1부터 99까지 적을 수 있어요.",
@@ -69,13 +70,38 @@ export function errorCode(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === "string" ? e : (e as { message?: string })?.message ?? "";
   if (/anonymous sign-?ins are disabled|anonymous_provider_disabled/i.test(msg)) return "ANON_DISABLED";
   if (/rate limit/i.test(msg) && !/\bRATE_LIMITED\b/.test(msg)) return "AUTH_RATE_LIMIT";
-  const m = msg.match(/\b([A-Z][A-Z_]{2,})\b/);
-  if (m && ERROR_TEXT[m[1]]) return m[1];
+  // 메시지 안의 대문자 낱말을 모두 살펴 알려진 코드를 찾는다 (앞에 다른 대문자 낱말이 붙어도 놓치지 않게)
+  const tokens = [...msg.matchAll(/\b([A-Z][A-Z_]{2,})\b/g)].map((x) => x[1]);
+  const known = tokens.find((t) => ERROR_TEXT[t]);
+  if (known) return known;
   if (/fetch|network|Failed to fetch|timeout/i.test(msg)) return "NETWORK";
-  return m?.[1] ?? "UNKNOWN";
+  return tokens[0] ?? "UNKNOWN";
 }
 
 export function friendlyError(e: unknown): string {
   const code = errorCode(e);
   return ERROR_TEXT[code] ?? "앗, 잠깐 문제가 생겼어요. 다시 시도해 주세요.";
+}
+
+export class GameError extends Error {
+  code: string;
+  friendly: string;
+  constructor(raw: unknown) {
+    const code = errorCode(raw);
+    super(code);
+    this.code = code;
+    this.friendly = friendlyError(raw);
+  }
+}
+
+/**
+ * 서버가 예외 대신 {ok:false, code}로 거절한 응답(횟수 제한 기록이 되돌려지지 않게 하려고 이렇게 보낸다)을
+ * 예외로 바꿔 준다. 성공 응답은 그대로 돌려준다.
+ */
+export function unwrapOk<T>(r: T): T {
+  if (r && typeof r === "object" && (r as { ok?: unknown }).ok === false) {
+    const code = (r as { code?: unknown }).code;
+    throw new GameError(typeof code === "string" ? code : "UNKNOWN");
+  }
+  return r;
 }

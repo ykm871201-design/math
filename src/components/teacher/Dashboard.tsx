@@ -97,7 +97,10 @@ export function Dashboard({ roomId }: { roomId: string }) {
           <span title={live.realtimeOk ? "실시간 연결됨" : "연결 확인 중"} className={live.realtimeOk ? "text-leaf" : "text-gold"}>
             {live.realtimeOk ? <Wifi size={20} /> : <WifiOff size={20} />}
           </span>
-          <button className="btn btn-blue btn-sm" onClick={() => window.open(`/teacher/room/${roomId}/display`, "potion-display", "popup,width=1280,height=800")}>
+          <button className="btn btn-blue btn-sm" onClick={() => {
+              const w = window.open(`/teacher/room/${roomId}/display`, "potion-display", "popup,width=1280,height=800");
+              if (!w) toast("팝업이 막혔어요. 주소창 오른쪽의 팝업 허용을 누르거나, 결과 화면 주소 끝에 /display를 붙여 열어 주세요.", "bad");
+            }}>
             <MonitorPlay size={18} /> 전자칠판 화면
           </button>
           <Link className="btn btn-paper btn-sm" href={`/teacher/room/${roomId}/results`}>
@@ -140,14 +143,45 @@ export function Dashboard({ roomId }: { roomId: string }) {
 
 function AdminKey({ roomId, code }: { roomId: string; code: string }) {
   const k = loadAdminKeys()[roomId];
+  // 교실 화면에 띄워 둔 채 열려도 학생에게 보이지 않도록 기본은 가린다
+  const [reveal, setReveal] = useState(false);
+  const copy = async () => {
+    if (!k) return;
+    try {
+      await navigator.clipboard.writeText(k.key);
+      toast("관리 키를 복사했어요.", "good");
+    } catch {
+      setReveal(true);
+      toast("복사하지 못했어요. 키를 직접 적어 두세요.", "bad");
+    }
+  };
   return (
     <div>
       <p className="mb-2">다른 기기(예: 교실 컴퓨터 ↔ 태블릿)에서 이 게임방을 관리하려면 「선생님 공간 → 다른 기기에서 가져오기」에 아래 두 값을 넣어요.</p>
       <div className="rounded-2xl bg-white/70 p-3 font-display text-xl">
         참여 코드: {code}
         <br />
-        관리 키: {k ? <span className="select-all">{k.key}</span> : <span className="text-base text-wood">이 기기에는 저장되어 있지 않아요 (게임방을 만든 기기에서 확인하세요)</span>}
+        관리 키:{" "}
+        {!k ? (
+          <span className="text-base text-wood">이 기기에는 저장되어 있지 않아요 (게임방을 만든 기기에서 확인하세요)</span>
+        ) : reveal ? (
+          <span className="select-all" data-testid="admin-key">
+            {k.key}
+          </span>
+        ) : (
+          <span className="tracking-widest text-wood">••••••••</span>
+        )}
       </div>
+      {k && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button className="btn btn-paper btn-sm" onClick={() => setReveal((x) => !x)}>
+            {reveal ? "관리 키 가리기" : "관리 키 보기"}
+          </button>
+          <button className="btn btn-paper btn-sm" onClick={() => void copy()}>
+            관리 키 복사
+          </button>
+        </div>
+      )}
       <p className="mt-2 text-sm text-berry-dark">관리 키는 학생에게 보여 주지 마세요. 참여 코드만으로는 게임방을 관리할 수 없어요.</p>
     </div>
   );
@@ -222,9 +256,13 @@ function StartBox({ v, act }: { v: TeacherView; act: TAct }) {
   const noTeam = v.room.mode === "team" && v.teams.length === 0;
   const canStart = n >= 2 || (n >= 1 && v.room.settings.computerFill);
   const start = async () => {
+    if (busy) return;
     setBusy(true);
-    await startRound(v, act);
-    setBusy(false);
+    try {
+      await startRound(v, act);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <section className="parchment flex flex-wrap items-center gap-3 rounded-3xl p-4">
@@ -251,8 +289,13 @@ export async function startRound(v: TeacherView, act: TAct, retried = false): Pr
     return true;
   } catch (e) {
     if (e instanceof GameError && e.code === "PLAYERS_CHANGED" && !retried) {
-      const fresh = await rpc<TeacherView>("get_teacher_view", { p_room_id: v.room.id });
-      return startRound(fresh, act, true);
+      try {
+        const fresh = await rpc<TeacherView>("get_teacher_view", { p_room_id: v.room.id });
+        return await startRound(fresh, act, true);
+      } catch (e2) {
+        toast(e2 instanceof GameError ? e2.friendly : "시작하지 못했어요.", "bad");
+        return false;
+      }
     }
     toast(e instanceof GameError ? e.friendly : "시작하지 못했어요.", "bad");
     return false;
@@ -315,8 +358,11 @@ function GameControls({ v, act, serverNow }: { v: TeacherView; act: TAct; server
               onClick={async () => {
                 if (!confirm("같은 학생, 같은 모둠으로 새 게임을 시작할까요? 새 문제와 새 카드를 나눠 줘요.")) return;
                 setBusy(true);
-                await startRound(v, act);
-                setBusy(false);
+                try {
+                  await startRound(v, act);
+                } finally {
+                  setBusy(false);
+                }
               }}
             >
               <RotateCcw /> 같은 학생으로 새 게임

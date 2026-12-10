@@ -109,10 +109,12 @@ export type AnswerParseResult =
 
 const MAX_ANSWER_ML = 99_999;
 
-function parseIntField(raw: string): number | null | "bad" {
+function parseIntField(raw: string): number | null | "bad" | "too_big" {
   const t = raw.trim();
   if (t === "") return null;
-  if (!/^\d{1,5}$/.test(t)) return "bad";
+  if (!/^\d+$/.test(t)) return "bad";
+  // 숫자이긴 하지만 너무 긴 값은 「숫자가 아니에요」가 아니라 「너무 커요」로 안내한다
+  if (t.replace(/^0+(?=\d)/, "").length > 5) return "too_big";
   return Number.parseInt(t, 10);
 }
 
@@ -121,6 +123,7 @@ export function parseLmlAnswer(lRaw: string, mlRaw: string): AnswerParseResult {
   const l = parseIntField(lRaw);
   const ml = parseIntField(mlRaw);
   if (l === "bad" || ml === "bad") return { ok: false, reason: "not_number" };
+  if (l === "too_big" || ml === "too_big") return { ok: false, reason: "too_big" };
   if (l === null && ml === null) return { ok: false, reason: "empty" };
   const lv = l ?? 0;
   const mv = ml ?? 0;
@@ -134,6 +137,7 @@ export function parseLmlAnswer(lRaw: string, mlRaw: string): AnswerParseResult {
 export function parseMlAnswer(mlRaw: string): AnswerParseResult {
   const ml = parseIntField(mlRaw);
   if (ml === "bad") return { ok: false, reason: "not_number" };
+  if (ml === "too_big") return { ok: false, reason: "too_big" };
   if (ml === null) return { ok: false, reason: "empty" };
   if (ml > MAX_ANSWER_ML) return { ok: false, reason: "too_big" };
   return { ok: true, totalMl: ml };

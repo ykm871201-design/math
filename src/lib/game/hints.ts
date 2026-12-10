@@ -16,7 +16,7 @@ export function hintsFor(q: Pick<CalcQuestion, "kind" | "a" | "b" | "aFormat" | 
   }
   if (needsRegroup(q)) {
     if (q.kind === "add") {
-      hints.push(`${a.ml} ${S} ${calcSymbol(q.kind)} ${b.ml} ${S}처럼 ${S}끼리 더한 값이 1000 ${S}보다 크면, 1000 ${S}${josa(m, "obj")} 1 ${B}${josa(m, "to")} 바꾸어 ${B}에 더해요.`);
+      hints.push(`${a.ml} ${S} ${calcSymbol(q.kind)} ${b.ml} ${S}처럼 ${S}끼리 더한 값이 1000 ${S} 이상이면, 1000 ${S}${josa(m, "obj")} 1 ${B}${josa(m, "to")} 바꾸어 ${B}에 더해요.`);
     } else {
       hints.push(`${a.ml} ${S}에서 ${b.ml} ${S}${josa(m, "obj")} 뺄 수 없다면, 1 ${B}${josa(m, "obj")} 1000 ${S}${josa(m, "to")} 바꾸어 ${S}에 더한 뒤 빼 보세요.`);
     }

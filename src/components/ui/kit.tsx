@@ -42,13 +42,25 @@ export function Modal({
   title,
   children,
   wide,
+  closeOnBackdrop = true,
 }: {
   open: boolean;
   onClose?: () => void;
   title?: ReactNode;
   children: ReactNode;
   wide?: boolean;
+  /** false면 바깥(어두운 곳)을 눌러도 닫히지 않는다 — 진행 중인 일을 실수로 잃지 않게 */
+  closeOnBackdrop?: boolean;
 }) {
+  // Esc 키로 닫기 (닫을 수 있는 창만)
+  useEffect(() => {
+    if (!open || !onClose) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
   return (
     <AnimatePresence>
       {open && (
@@ -57,7 +69,7 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={closeOnBackdrop ? onClose : undefined}
         >
           <motion.div
             role="dialog"

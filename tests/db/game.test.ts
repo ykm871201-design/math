@@ -76,7 +76,7 @@ describe("게임방과 참여", () => {
     expect(take.player_id).toBe(students[1].pid);
     expect(await students[1].rpcErr("get_student_view", { p_room_id: room.room_id })).toContain("NOT_IN_ROOM");
     // 존재하지 않는 코드
-    expect(await other.rpcErr("join_room", { p_code: "000000", p_name: "x", p_number: 1, p_avatar: "fox" })).toContain("ROOM_NOT_FOUND");
+    expect(await other.rpc("join_room", { p_code: "000000", p_name: "x", p_number: 1, p_avatar: "fox" })).toMatchObject({ ok: false, code: "ROOM_NOT_FOUND" });
     const tv = await teacher.rpc<any>("get_teacher_view", { p_room_id: room.room_id });
     expect(tv.players).toHaveLength(2);
   });
@@ -85,7 +85,7 @@ describe("게임방과 참여", () => {
     const { room } = await setupRoom("individual", 0);
     const pc2 = await actor();
     expect(await pc2.rpcErr("get_teacher_view", { p_room_id: room.room_id })).toContain("NOT_TEACHER");
-    expect(await pc2.rpcErr("claim_room", { p_code: room.room_code, p_admin_key: "wrong" })).toContain("BAD_ADMIN_KEY");
+    expect(await pc2.rpc("claim_room", { p_code: room.room_code, p_admin_key: "wrong" })).toMatchObject({ ok: false, code: "BAD_ADMIN_KEY" });
     await pc2.rpc("claim_room", { p_code: room.room_code, p_admin_key: room.admin_key });
     const tv = await pc2.rpc<any>("get_teacher_view", { p_room_id: room.room_id });
     expect(tv.room.code).toBe(room.room_code);
@@ -1022,5 +1022,269 @@ describe("리뷰 반영: 서버 검증·동시성", () => {
     expect(await teacher.rpcErr("start_round", { p_room_id: room.room_id, p_payload: badReserve })).toContain("BAD_DECK");
     const ok = await teacher.rpc<any>("start_round", { p_room_id: room.room_id, p_payload: good });
     expect(ok.round_no).toBe(1);
+  });
+});
+
+/** 학생 권한으로 SQL을 실행하는 별도 DB 연결 (두 연결의 실행 순서를 직접 맞추기 위해) */
+async function studentConn(uid: string) {
+  const c = new pg.Client({ connectionString: DB_URL });
+  await c.connect();
+  await c.query("begin");
+  await c.query("set local role authenticated");
+  await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: uid, role: "authenticated" })]);
+  return c;
+}
+
+async function waitUntilBlocked(pid: number) {
+  for (let i = 0; i < 100; i++) {
+    const [r] = await q(`select wait_event_type from pg_stat_activity where pid = $1`, [pid]);
+    if (r?.wait_event_type === "Lock") return;
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  throw new Error("다른 연결이 잠금을 기다리지 않았어요");
+}
+
+describe("리뷰 3차: 방 정리·횟수 제한·잠금 순서·마감·기록 보존", () => {
+  it("라운드가 진행 중이거나 끝난 방도 지우고, 만료 방이 있어도 새 방을 만든다", async () => {
+    // 진행 중(손패 카드 보유) 방 삭제
+    const a = await setupRoom("individual", 2);
+    await startRound(a.teacher, a.room.room_id, 301);
+    await a.teacher.rpc("delete_room", { p_room_id: a.room.room_id });
+    expect(await q(`select 1 from rooms where id = $1`, [a.room.room_id])).toHaveLength(0);
+    // 끝난 방이 만료되면 정리 함수로 지운다
+    const b = await setupRoom("team", 4);
+    await startRound(b.teacher, b.room.room_id, 302);
+    await b.teacher.rpc("end_round", { p_room_id: b.room.room_id });
+    await q(`update rooms set expires_at = now() - interval '1 day' where id = $1`, [b.room.room_id]);
+    const [{ n }] = await q(`select public.cleanup_expired_rooms() n`);
+    expect(n).toBeGreaterThanOrEqual(1);
+    expect(await q(`select 1 from rooms where id = $1`, [b.room.room_id])).toHaveLength(0);
+    // 진행 중인 채로 만료된 방이 있어도 create_room 이 그 방을 정리하며 성공한다
+    const c = await setupRoom("individual", 3);
+    await startRound(c.teacher, c.room.room_id, 303);
+    await q(`update rooms set expires_at = now() - interval '1 day' where id = $1`, [c.room.room_id]);
+    const made = await c.teacher.rpc<any>("create_room", { p_name: "새 방", p_mode: "individual", p_settings: {} });
+    expect(made.room_code).toMatch(/^\d{6}$/);
+    expect(await q(`select 1 from rooms where id = $1`, [c.room.room_id])).toHaveLength(0);
+  });
+
+  it("실패한 조회·관리 키 시도도 횟수 제한에 남는다 (기기별 + 참여 코드별)", async () => {
+    const { room } = await setupRoom("individual", 0);
+    // 기기별: 틀린 키 10번 뒤에는 맞는 키도 막힌다
+    const x = await actor();
+    for (let i = 0; i < 10; i++) expect(await x.rpc("claim_room", { p_code: room.room_code, p_admin_key: "bad" + i })).toMatchObject({ code: "BAD_ADMIN_KEY" });
+    expect(await x.rpc("claim_room", { p_code: room.room_code, p_admin_key: room.admin_key })).toMatchObject({ ok: false, code: "RATE_LIMITED" });
+    // 참여 코드별: 새 익명 사용자로 바꿔 가며 시도해도 같은 코드는 20번에서 막힌다
+    const y = await actor();
+    for (let i = 0; i < 10; i++) await y.rpc("claim_room", { p_code: room.room_code, p_admin_key: "bad" });
+    const z = await actor();
+    expect(await z.rpc("claim_room", { p_code: room.room_code, p_admin_key: room.admin_key })).toMatchObject({ ok: false, code: "RATE_LIMITED" });
+    // 없는 방 번호 훑기
+    const w = await actor();
+    for (let i = 0; i < 30; i++) expect(await w.rpc("peek_room", { p_code: String(100000 + i) })).toMatchObject({ ok: false });
+    expect(await w.rpc("peek_room", { p_code: room.room_code })).toMatchObject({ ok: false, code: "RATE_LIMITED" });
+    const [hit] = await q(`select hits from rate_limits where key = $1`, ["peek:" + w.uid]);
+    expect(hit.hits).toBeGreaterThan(30);
+  });
+
+  it("회수당한 학생의 복귀 하트비트와 같은 학생의 행동이 겹쳐도 교착 없이 복구된다", async () => {
+    const { teacher, room, students } = await setupRoom("individual", 3, { reconnectGraceSec: 30 });
+    const start = await startRound(teacher, room.room_id, 304);
+    const [a, b] = students;
+    await q(`update players set last_seen_at = now() - interval '2 minutes' where id = $1`, [a.pid]);
+    await q(`update rooms set last_maintained_at = null where id = $1`, [room.room_id]);
+    await b.rpc("heartbeat", { p_room_id: room.room_id });
+    const [st0] = await q(`select reclaimed from player_round_states where round_id = $1 and player_id = $2`, [start.round_id, a.pid]);
+    expect(st0.reclaimed).toBe(true);
+
+    const hb = await studentConn(a.uid); // 연결 1: 복귀 하트비트
+    const actConn = await studentConn(a.uid); // 연결 2: 같은 학생의 행동(오답 제출)
+    try {
+      // 연결 2가 먼저 방 잠금을 쥔다 (학생 행동 RPC 와 같은 순서: 방 잠금 → players 행)
+      await actConn.query("select pg_advisory_xact_lock(hashtextextended($1::text, 7))", [room.room_id]);
+      const hbPid = (await hb.query("select pg_backend_pid() pid")).rows[0].pid as number;
+      const hbRun = hb.query("select public.heartbeat($1) r", [room.room_id]).then(
+        (r) => ({ ok: true as const, r }),
+        (e: Error) => ({ ok: false as const, e }),
+      );
+      await waitUntilBlocked(hbPid);
+      // 예전 순서였다면 하트비트가 players 행을 쥔 채 방 잠금을 기다려, 여기서 교착(40P01)이 난다
+      const act = await actConn.query("select public.submit_answer($1, null, null, 1) r", [room.room_id]);
+      expect(act.rows[0].r.correct).toBe(false);
+      await actConn.query("commit");
+      const hbRes = await hbRun;
+      expect(hbRes.ok).toBe(true);
+      await hb.query("commit");
+    } finally {
+      await actConn.end().catch(() => undefined);
+      await hb.end().catch(() => undefined);
+    }
+    const [st] = await q(`select reclaimed, phase from player_round_states where round_id = $1 and player_id = $2`, [start.round_id, a.pid]);
+    expect(st.reclaimed).toBe(false);
+    expect(st.phase).toBe("idle");
+    expect((await handSizes(start.round_id)).find((h) => h.owner_player_id === a.pid)?.n).toBe(2);
+  });
+
+  it("대결 마감이 지나면 tick 없이 직접 호출해도 선택·퀴즈 정답·교환을 받지 않는다", async () => {
+    const { teacher, room, students } = await setupRoom("individual", 2, { computerFill: false, exchangeQuiz: true });
+    const start = await startRound(teacher, room.room_id, 305);
+    const [a, b] = students;
+    for (const s of students) await solve(s, room.room_id);
+    await a.rpc("request_match", { p_room_id: room.room_id });
+    const m = await b.rpc<any>("request_match", { p_room_id: room.room_id });
+    const mid = m.match_id as string;
+
+    // 1) 가위바위보 선택 마감 뒤
+    await q(`update matches set selection_deadline = now() - interval '2 seconds' where id = $1`, [mid]);
+    const [before1] = await q(`select status, rps_round, selection_deadline from matches where id = $1`, [mid]);
+    expect(await a.rpc("submit_choice", { p_room_id: room.room_id, p_match_id: mid, p_rps_round: 1, p_choice: "rock" })).toMatchObject({ ok: false, code: "STALE" });
+    const [after1] = await q(`select status, rps_round, selection_deadline from matches where id = $1`, [mid]);
+    expect(after1).toEqual(before1);
+    expect(await q(`select 1 from match_choices where match_id = $1`, [mid])).toHaveLength(0);
+
+    // 2) a 승리 → 교환 문제. 마감 뒤 정답을 내도 열리지 않고 마감 시각이 다시 늘어나지 않는다
+    await q(`update matches set selection_deadline = now() + interval '30 seconds' where id = $1`, [mid]);
+    await a.rpc("submit_choice", { p_room_id: room.room_id, p_match_id: mid, p_rps_round: 1, p_choice: "rock" });
+    await b.rpc("submit_choice", { p_room_id: room.room_id, p_match_id: mid, p_rps_round: 1, p_choice: "scissors" });
+    const [mx] = await q(`select status, winner_id, exchange_quiz from matches where id = $1`, [mid]);
+    expect(mx.status).toBe("exchange");
+    expect(mx.winner_id).toBe(a.pid);
+    await q(`update matches set exchange_deadline = now() - interval '2 seconds' where id = $1`, [mid]);
+    const [before2] = await q(`select status, exchange_deadline, exchange_unlocked from matches where id = $1`, [mid]);
+    const quiz = await a.rpc<any>("answer_exchange_quiz", { p_room_id: room.room_id, p_match_id: mid, p_answer: Number(mx.exchange_quiz.value) });
+    expect(quiz).toMatchObject({ ok: false, correct: false, code: "EXCHANGE_CLOSED" });
+    const [after2] = await q(`select status, exchange_deadline, exchange_unlocked from matches where id = $1`, [mid]);
+    expect(after2).toEqual(before2);
+
+    // 3) 교환도 거절, 카드 주인은 그대로
+    await q(`update matches set exchange_unlocked = true where id = $1`, [mid]);
+    const cardsBefore = await q(`select id, owner_player_id, location from cards where round_id = $1 order by id`, [start.round_id]);
+    const mine = cardsBefore.find((c) => c.owner_player_id === a.pid)!;
+    const theirs = cardsBefore.find((c) => c.owner_player_id === b.pid)!;
+    const ex = await a.rpc<any>("exchange_cards", { p_room_id: room.room_id, p_match_id: mid, p_take_card: theirs.id, p_give_card: mine.id, p_request_id: crypto.randomUUID() });
+    expect(ex).toMatchObject({ ok: false, code: "EXCHANGE_CLOSED" });
+    expect(await q(`select id, owner_player_id, location from cards where round_id = $1 order by id`, [start.round_id])).toEqual(cardsBefore);
+    expect(await q(`select 1 from exchanges where match_id = $1`, [mid])).toHaveLength(0);
+    // 시간 초과 처리는 정비(tick)가 규칙대로 한다
+    await a.rpc("tick", { p_room_id: room.room_id });
+    const [done] = await q(`select status, result from matches where id = $1`, [mid]);
+    expect(done).toMatchObject({ status: "finished", result: "exchange_timeout" });
+  });
+
+  it("1판 결과(모둠·소속·승리 모둠)는 모둠 재편성·방식 변경·2판 진행 뒤에도 그대로다", async () => {
+    const { teacher, room, students } = await setupRoom("team", 4);
+    const r1 = await startRound(teacher, room.room_id, 306); // 1모둠 [0,1], 2모둠 [2,3]
+    const [s1, s2, s3, s4] = students;
+    // 1모둠 두 명이 완료 → 1모둠 승리 (완료 처리는 서버 내부 판정 함수로)
+    await q(`update player_round_states set mission_completed = true, completed_at = now(), phase = 'done' where round_id = $1 and player_id = any($2)`, [r1.round_id, [s1.pid, s2.pid]]);
+    await q(`select public._check_victory($1, $2)`, [r1.round_id, s2.pid]);
+    await teacher.rpc("end_round", { p_room_id: room.room_id });
+    const res1a = await teacher.rpc<any>("get_results", { p_room_id: room.room_id, p_round_id: r1.round_id });
+    const team1 = res1a.teams.find((t: any) => t.name === "1모둠");
+    expect(res1a.room.mode).toBe("team");
+    expect(res1a.round.winner_team_id).toBe(team1.id);
+
+    // 모둠 재편성(이름도 바꿈) → 개인전으로 변경 → 2판 진행
+    await teacher.rpc("set_teams", {
+      p_room_id: room.room_id,
+      p_teams: [
+        { name: "새1", avatar: "fox", color: "#805438", player_ids: [s1.pid, s3.pid] },
+        { name: "새2", avatar: "fox", color: "#805438", player_ids: [s2.pid, s4.pid] },
+      ],
+    });
+    await teacher.rpc("update_room", { p_room_id: room.room_id, p_name: "테스트 산장", p_mode: "individual", p_settings: {} });
+    const r2 = await startRound(teacher, room.room_id, 307);
+    await teacher.rpc("end_round", { p_room_id: room.room_id });
+
+    const res1 = await teacher.rpc<any>("get_results", { p_room_id: room.room_id, p_round_id: r1.round_id });
+    expect(res1).toEqual(res1a); // 한 글자도 바뀌지 않는다
+    const teamOf = (res: any, pid: string) => res.players.find((p: any) => p.id === pid).team_id;
+    expect(teamOf(res1, s1.pid)).toBe(teamOf(res1, s2.pid));
+    expect(teamOf(res1, s3.pid)).toBe(teamOf(res1, s4.pid));
+    expect(res1.teams.map((t: any) => t.name)).toEqual(["1모둠", "2모둠"]);
+
+    const res2 = await teacher.rpc<any>("get_results", { p_room_id: room.room_id, p_round_id: r2.round_id });
+    expect(res2.room.mode).toBe("individual");
+    expect(res2.teams).toEqual([]);
+    expect(res2.players.every((p: any) => p.team_id === null)).toBe(true);
+    // 게임 중에는 모둠 이동 불가
+    await teacher.rpc("update_room", { p_room_id: room.room_id, p_name: "테스트 산장", p_mode: "team", p_settings: {} });
+    await startRound(teacher, room.room_id, 308);
+    const tv = await teacher.rpc<any>("get_teacher_view", { p_room_id: room.room_id });
+    expect(await teacher.rpcErr("move_player", { p_room_id: room.room_id, p_player_id: s1.pid, p_team_id: tv.teams[1].id })).toContain("IN_PROGRESS");
+  });
+
+  it("오래 멈췄다 재개해도 멈춤 전 접속 중이던 학생의 카드를 회수하지 않는다", async () => {
+    const { teacher, room, students } = await setupRoom("individual", 3, { reconnectGraceSec: 30 });
+    const start = await startRound(teacher, room.room_id, 309);
+    await teacher.rpc("pause_round", { p_room_id: room.room_id });
+    // 3분 동안 멈춤. 학생 기기는 멈춤 직전까지 접속해 있다가 잠들었다고 가정
+    await q(`update game_rounds set paused_at = now() - interval '3 minutes' where id = $1`, [start.round_id]);
+    await q(`update players set last_seen_at = now() - interval '3 minutes 5 seconds' where room_id = $1`, [room.room_id]);
+    await teacher.rpc("resume_round", { p_room_id: room.room_id });
+    await q(`update rooms set last_maintained_at = null where id = $1`, [room.room_id]);
+    await students[0].rpc("tick", { p_room_id: room.room_id });
+    const rows = await q(`select reclaimed from player_round_states where round_id = $1`, [start.round_id]);
+    expect(rows.every((r) => r.reclaimed === false)).toBe(true);
+  });
+
+  it("다른 기기 인계는 재접속 유예 시간이 지난 뒤에만 된다", async () => {
+    const { room, students } = await setupRoom("individual", 1);
+    const other = await actor();
+    const args = { p_code: room.room_code, p_name: "학생1", p_number: 1, p_avatar: "fox" };
+    await q(`update players set last_seen_at = now() - interval '40 seconds' where id = $1`, [students[0].pid]);
+    expect(await other.rpcErr("join_room", args)).toContain("TAKEOVER_WAIT");
+    await q(`update players set last_seen_at = now() - interval '100 seconds' where id = $1`, [students[0].pid]);
+    expect((await other.rpc<any>("join_room", args)).player_id).toBe(students[0].pid);
+  });
+
+  it("연결이 끊겨 회수될 때 열린 보급 상자를 닫고, 마지막 모둠원이 나가면 모둠 승리를 판정한다", async () => {
+    const { teacher, room, students } = await setupRoom("team", 4, { reconnectGraceSec: 30 });
+    const start = await startRound(teacher, room.room_id, 310);
+    const [s1, s2, s3] = students;
+    // s3: 교사 이용권으로 보급 상자를 연 채 연결 끊김
+    await solve(s3, room.room_id);
+    await teacher.rpc("grant_supply", { p_room_id: room.room_id, p_player_id: s3.pid });
+    await s3.rpc("open_supply", { p_room_id: room.room_id });
+    await q(`update players set last_seen_at = now() - interval '2 minutes' where id = $1`, [s3.pid]);
+    await q(`update rooms set last_maintained_at = null where id = $1`, [room.room_id]);
+    await s1.rpc("tick", { p_room_id: room.room_id });
+    const offers = await q(`select status from supply_offers where round_id = $1 and player_id = $2`, [start.round_id, s3.pid]);
+    expect(offers.map((o) => o.status)).toEqual(["cancelled"]);
+    expect(await q(`select 1 from cards where round_id = $1 and location = 'offer'`, [start.round_id])).toHaveLength(0);
+    // 1모둠: s1 완료, s2 퇴장 → 남은 모둠원이 모두 완료했으므로 1모둠 승리
+    await q(`update player_round_states set mission_completed = true, completed_at = now(), phase = 'done' where round_id = $1 and player_id = $2`, [start.round_id, s1.pid]);
+    await s2.rpc("leave_room", { p_room_id: room.room_id });
+    const [g] = await q(`select winner_team_id, teams from game_rounds where id = $1`, [start.round_id]);
+    expect(g.winner_team_id).toBe(g.teams[0].id);
+  });
+
+  it("일반 보급이 꺼져 있어도 마지막 학생·교사 이용권이면 보급 상자를 쓸 수 있다", async () => {
+    const { teacher, room, students } = await setupRoom("individual", 2, { supplyEnabled: false, computerFill: false });
+    await startRound(teacher, room.room_id, 311);
+    const [a, b] = students;
+    await solve(a, room.room_id);
+    const v0 = await a.rpc<any>("get_student_view", { p_room_id: room.room_id });
+    expect(v0.state.supply.eligible).toBe(false);
+    await teacher.rpc("grant_supply", { p_room_id: room.room_id, p_player_id: a.pid });
+    const v1 = await a.rpc<any>("get_student_view", { p_room_id: room.room_id });
+    expect(v1.state.supply).toMatchObject({ eligible: true, reason: "teacher" });
+    // b가 나가면 a는 상대가 없는 마지막 학생 → 이용권이 없어도 열린다
+    await q(`update player_round_states set supply_tokens = 0 where player_id = $1`, [a.pid]);
+    await b.rpc("leave_room", { p_room_id: room.room_id });
+    const v2 = await a.rpc<any>("get_student_view", { p_room_id: room.room_id });
+    expect(v2.state.supply).toMatchObject({ eligible: true, reason: "stall" });
+    expect(v2.room.settings.supplyEnabled).toBe(false);
+    expect((await a.rpc<any>("open_supply", { p_room_id: room.room_id })).ok).toBe(true);
+  });
+
+  it("가상 학생을 내보낸 뒤 다시 추가해도 번호·이름이 겹치지 않는다", async () => {
+    const { teacher, room } = await setupRoom("individual", 0);
+    await teacher.rpc("dev_add_bots", { p_room_id: room.room_id, p_count: 3 });
+    const tv = await teacher.rpc<any>("get_teacher_view", { p_room_id: room.room_id });
+    await teacher.rpc("kick_player", { p_room_id: room.room_id, p_player_id: tv.players[1].id });
+    await teacher.rpc("dev_add_bots", { p_room_id: room.room_id, p_count: 2 });
+    const rows = await q(`select student_number from players where room_id = $1 and status = 'active' order by 1`, [room.room_id]);
+    expect(rows.map((r) => r.student_number)).toEqual([1, 3, 4, 5]);
   });
 });

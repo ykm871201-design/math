@@ -9,9 +9,11 @@ import { resetSession } from "@/lib/supabase/client";
 
 /**
  * 공용 기기 정리: 학생 접속 정보(마지막 이름·캐릭터, 익명 로그인 세션, 화면 설정)만 지운다.
- * 교사가 만든 방의 관리 키(potion-admin-keys)는 지우지 않는다 — 지우면 그 방을 다시 관리할 수 없다.
+ * 교사가 만든 방의 관리 키(potion-admin-keys)는 기본으로 남긴다 — 로그인이 바뀌어도 「선생님 공간」에서 그 키로 바로 다시 가져올 수 있다.
+ * 교사 기기를 넘겨줄 때처럼 키까지 지우려면 withAdminKeys를 켠다.
  */
-async function clearDevice() {
+async function clearDevice(withAdminKeys: boolean) {
+  if (withAdminKeys) storageRemove("local", STORAGE_KEYS.adminKeys);
   storageRemove("local", STORAGE_KEYS.lastJoin);
   storageRemove("session", STORAGE_KEYS.dismissedMatch);
   storageRemove("session", STORAGE_KEYS.newRoom);
@@ -27,6 +29,7 @@ export function SettingsPanel() {
   const p = usePrefs();
   const mounted = useMounted();
   const [clearing, setClearing] = useState(false);
+  const [withKeys, setWithKeys] = useState(false);
   if (!mounted) return null;
   return (
     <Parchment className="p-5">
@@ -73,16 +76,24 @@ export function SettingsPanel() {
         <div className="font-display text-lg">이 기기의 게임 기록 지우기</div>
         <div className="mb-2 text-sm text-wood">
           공용 기기를 다른 학생이 쓸 때 눌러 주세요. 이 기기에 남은 학생 접속 정보만 지워지고, 선생님 화면의 결과와 선생님의
-          게임방 관리 키는 남아 있어요.
+          게임방 관리 키는 남아 있어요. (선생님은 「선생님 공간 → 이 기기에 저장된 방 다시 가져오기」로 바로 다시 관리할 수 있어요.)
         </div>
+        <label className="mb-2 flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1 h-4 w-4" checked={withKeys} onChange={(e) => setWithKeys(e.target.checked)} />
+          <span>
+            선생님 게임방 관리 키도 함께 지우기
+            <span className="block text-wood">기기를 다른 선생님께 넘겨줄 때만 켜세요. 관리 키를 따로 적어 두지 않았다면 그 게임방을 다시 관리할 수 없어요.</span>
+          </span>
+        </label>
         <button
           className="btn btn-red btn-sm"
           disabled={clearing}
           onClick={async () => {
             if (!confirm("이 기기의 접속 정보를 지울까요? 참여 중이던 게임방에는 다시 이름을 적고 들어가야 해요.")) return;
+            if (withKeys && !confirm("관리 키도 지우면, 적어 둔 키가 없을 때 이 기기에서 만든 게임방을 다시 관리할 수 없어요. 정말 지울까요?")) return;
             setClearing(true);
             try {
-              await clearDevice();
+              await clearDevice(withKeys);
             } catch {
               setClearing(false);
             }

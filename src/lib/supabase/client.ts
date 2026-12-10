@@ -38,10 +38,13 @@ export function ensureSession(): Promise<string> {
       session = res.data.session;
     }
     if (!session) throw new Error("NOT_SIGNED_IN");
-    sb.realtime.setAuth(session.access_token);
+    // 실시간 채널 인증이 끝난 뒤에 구독이 시작되도록 기다린다
+    await sb.realtime.setAuth(session.access_token);
     authSub?.unsubscribe();
-    authSub = sb.auth.onAuthStateChange((_e, s) => {
-      if (s?.access_token) sb.realtime.setAuth(s.access_token);
+    authSub = sb.auth.onAuthStateChange((e, s) => {
+      if (s?.access_token) void sb.realtime.setAuth(s.access_token);
+      // 로그아웃되거나 세션이 사라지면 다음 호출에서 새로 로그인하도록 캐시를 버린다
+      if (e === "SIGNED_OUT" || !s) sessionPromise = null;
     }).data.subscription;
     return session.user.id;
   })().catch((e) => {

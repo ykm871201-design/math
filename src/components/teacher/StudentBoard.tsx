@@ -88,7 +88,8 @@ export function StudentBoard({ v, act }: { v: TeacherView; act: TAct }) {
           </div>
         ))}
       </div>
-      <PlayerModal p={open} v={v} act={act} onClose={() => setOpenId(null)} />
+      {/* 다른 학생을 열면 적던 메시지 등 상태를 새로 시작한다 */}
+      <PlayerModal key={open?.id ?? "none"} p={open} v={v} act={act} onClose={() => setOpenId(null)} />
     </section>
   );
 }

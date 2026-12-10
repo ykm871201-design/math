@@ -10,7 +10,7 @@ import { ANIMALS, type AnimalId } from "@/lib/game/characters";
 import { play } from "@/lib/sound";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { STORAGE_KEYS, storageGetJson, storageSet } from "@/lib/storage";
-import { GameError, rpc } from "@/lib/supabase/rpc";
+import { GameError, rpcOk } from "@/lib/supabase/rpc";
 import type { PeekRoom } from "@/lib/types";
 import { StudentGame } from "./StudentGame";
 
@@ -34,7 +34,7 @@ function Entry({ code }: { code: string }) {
 
   useEffect(() => {
     let alive = true;
-    rpc<PeekRoom>("peek_room", { p_code: code })
+    rpcOk<PeekRoom>("peek_room", { p_code: code })
       .then((r) => {
         if (!alive) return;
         setRoom(r);
@@ -104,7 +104,7 @@ function JoinForm({ code, room, onJoined }: { code: string; room: PeekRoom; onJo
     setBusy(true);
     setErr(null);
     try {
-      const r = await rpc<{ room_id: string }>("join_room", {
+      const r = await rpcOk<{ room_id: string }>("join_room", {
         p_code: code,
         p_name: name.trim(),
         p_number: num ? Number(num) : null,
@@ -115,7 +115,7 @@ function JoinForm({ code, room, onJoined }: { code: string; room: PeekRoom; onJo
       onJoined(r.room_id);
     } catch (e) {
       setErr(e instanceof GameError ? e.friendly : "다시 시도해 주세요.");
-      if (e instanceof GameError && e.code === "NAME_TAKEN") setStep(1);
+      if (e instanceof GameError && (e.code === "NAME_TAKEN" || e.code === "TAKEOVER_WAIT")) setStep(1);
       setBusy(false);
     }
   };

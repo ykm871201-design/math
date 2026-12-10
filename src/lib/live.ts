@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { ensureSession, supabase } from "./supabase/client";
 import { GameError, rpc } from "./supabase/rpc";
+import { LiveSync } from "./liveSync";
 
 /**
  * 비공개 Broadcast 채널 주제. DB 함수가 realtime.send로 작은 신호를 보낸다.
@@ -20,6 +21,8 @@ interface Options<T> {
   topics: SignalTopic[] | ((data: T | null) => SignalTopic[]);
   /** 놓친 신호를 대비한 보조 확인 주기(ms) */
   pollMs: number;
+  /** 버전 변화가 없어도 이 시간이 지나면 다시 불러온다(ms). 남은 시간·보급 대기처럼 시간에 따라 바뀌는 정보용 */
+  maxStaleMs?: number;
   /** 학생용: 하트비트 RPC (접속 유지 + 서버 정비 + 버전 확인) */
   heartbeat?: () => Promise<{ room_version: number; player_version: number | null }>;
   enabled?: boolean;
@@ -41,7 +44,7 @@ export interface LiveView<T> {
  * 하트비트/보조 확인은 Realtime 연결이 끊겼을 때 놓친 변경을 메우기 위한 것.
  */
 export function useLiveView<T extends { server_now?: string }>(opts: Options<T>): LiveView<T> {
-  const { enabled = true } = opts;
+  const { enabled = true, maxStaleMs = 15_000 } = opts;
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<GameError | null>(null);
   const [offsetMs, setOffsetMs] = useState(0);
@@ -57,8 +60,13 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
   const inflight = useRef(false);
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const seen = useRef({ room: -1, player: -1 });
+  const [sync] = useState(() => new LiveSync());
+  const staleRef = useRef(maxStaleMs);
+  useEffect(() => {
+    staleRef.current = maxStaleMs;
+  }, [maxStaleMs]);
   const alive = useRef(true);
+  const offsetRef = useRef(0);
 
   const doLoad = useCallback(async () => {
     if (inflight.current) {
@@ -69,20 +77,30 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
     try {
       do {
         dirty.current = false;
+        const snap = sync.beginLoad();
         const t0 = Date.now();
         const v = await loadRef.current();
         const t1 = Date.now();
         if (!alive.current) return;
-        if (v && v.server_now) setOffsetMs(Date.parse(v.server_now) - (t0 + t1) / 2);
+        if (v && v.server_now) {
+          const off = Date.parse(v.server_now) - (t0 + t1) / 2;
+          if (Number.isFinite(off)) {
+            // 자식 컴포넌트가 이번 렌더에서 바로 serverNow()를 쓰므로 ref를 먼저 맞춘다
+            offsetRef.current = off;
+            setOffsetMs(off);
+          }
+        }
+        sync.loadOk(snap, Date.now());
         setData(v);
         setError(null);
       } while (dirty.current && alive.current);
     } catch (e) {
+      sync.loadFailed();
       if (alive.current) setError(e instanceof GameError ? e : new GameError(e));
     } finally {
       inflight.current = false;
     }
-  }, []);
+  }, [sync]);
 
   const refresh = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -108,18 +126,22 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
   useEffect(() => {
     if (!enabled || !topicKey) return;
     const topics = topicKey.split("|");
+    // 다른 방·다른 학생 채널로 바뀌면 예전 버전 번호와 비교하면 안 된다
+    sync.reset();
     let chans: RealtimeChannel[] = [];
     let cancelled = false;
     let attempt = 0;
     let gen = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const drop = async () => {
+    // sweep: 다시 연결할 때만 같은 주제의 남은 채널까지 지운다.
+    // 정리(cleanup)할 때는 내 채널만 지워야, 주제가 겹치는 새 구독의 채널을 지우지 않는다.
+    const drop = async (sweep: boolean) => {
       const old = chans;
       chans = [];
       const sb = supabase();
       // 같은 주제의 채널이 남아 있으면 supabase-js가 그 채널을 다시 돌려주므로 먼저 확실히 지운다.
-      const stale = sb.getChannels().filter((c) => old.includes(c) || topics.some((t) => c.topic === "realtime:" + t));
+      const stale = sb.getChannels().filter((c) => old.includes(c) || (sweep && topics.some((t) => c.topic === "realtime:" + t)));
       await Promise.all(stale.map((c) => sb.removeChannel(c).catch(() => undefined)));
     };
 
@@ -137,7 +159,7 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
     const connect = async () => {
       if (cancelled) return;
       const my = ++gen;
-      await drop();
+      await drop(true);
       try {
         await ensureSession();
         await supabase().realtime.setAuth();
@@ -154,8 +176,8 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
         const ch = sb.channel(topic, { config: { private: true } });
         ch.on("broadcast", { event: "sig" }, (msg) => {
           const ver = Number((msg.payload as { v?: number } | undefined)?.v ?? 0);
-          if (topic.startsWith("player:")) seen.current.player = Math.max(seen.current.player, ver);
-          else if (topic.startsWith("room:")) seen.current.room = Math.max(seen.current.room, ver);
+          if (topic.startsWith("player:")) sync.signal("player", ver);
+          else if (topic.startsWith("room:")) sync.signal("room", ver);
           refresh();
         });
         ch.subscribe((status) => {
@@ -164,10 +186,15 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
             ok.add(topic);
             if (ok.size === topics.length) {
               attempt = 0;
+              if (retryTimer) {
+                clearTimeout(retryTimer);
+                retryTimer = null;
+              }
               setRealtimeOk(true);
               refresh(); // 구독 전 사이에 바뀐 내용 반영
             }
           } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            ok.delete(topic);
             setRealtimeOk(false);
             scheduleRetry();
           }
@@ -192,9 +219,10 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
       gen += 1;
       if (retryTimer) clearTimeout(retryTimer);
       window.removeEventListener("online", onOnline);
-      void drop();
+      setRealtimeOk(false);
+      void drop(false);
     };
-  }, [enabled, topicKey, refresh]);
+  }, [enabled, topicKey, refresh, sync]);
 
   const realtimeOkRef = useRef(realtimeOk);
   useEffect(() => {
@@ -214,16 +242,16 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
         if (hbRef.current) {
           const hb = await hbRef.current();
           if (stop) return;
-          const missedRoom = hb.room_version > seen.current.room;
-          const missedPlayer = hb.player_version != null && hb.player_version > seen.current.player;
-          seen.current.room = Math.max(seen.current.room, hb.room_version);
-          if (hb.player_version != null) seen.current.player = Math.max(seen.current.player, hb.player_version);
-          if (missedRoom || missedPlayer || !realtimeOkRef.current) refresh();
+          sync.heartbeat(hb);
+          // 놓친 신호, 실패했던 불러오기, Realtime 끊김, 오래된 화면(시간에 따라 바뀌는 정보) 중 하나면 다시 불러온다
+          if (sync.needsRefresh(Date.now(), realtimeOkRef.current, staleRef.current)) refresh();
         } else {
           refresh();
         }
-      } catch {
-        /* 다음 주기에 다시 */
+      } catch (e) {
+        // 퇴장·강퇴는 삼키지 않고 화면에 알린다. 그 밖의 오류는 다음 주기에 다시.
+        const ge = e instanceof GameError ? e : new GameError(e);
+        if (!stop && alive.current && (ge.code === "KICKED" || ge.code === "NOT_IN_ROOM")) setError(ge);
       } finally {
         inBeat = false;
       }
@@ -247,29 +275,33 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("online", onOnline);
     };
-  }, [enabled, opts.pollMs, refresh]);
+  }, [enabled, opts.pollMs, refresh, sync]);
 
-  const offsetRef = useRef(offsetMs);
-  useEffect(() => {
-    offsetRef.current = offsetMs;
-  }, [offsetMs]);
   const serverNow = useCallback(() => Date.now() + offsetRef.current, []);
 
   return { data, error, offsetMs, realtimeOk, refresh, serverNow };
 }
 
-/** 서버 시각 기준 남은 초. 1초마다 다시 그린다. */
-export function useCountdown(deadline: string | null | undefined, serverNow: () => number, frozenAt?: string | null): number | null {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!deadline || frozenAt) return;
-    const id = setInterval(() => setTick((x) => x + 1), 250);
-    return () => clearInterval(id);
-  }, [deadline, frozenAt]);
+/** 남은 초 (마감·멈춘 시각이 잘못된 값이면 null) */
+export function secondsLeft(deadline: string | null | undefined, now: number, frozenAt?: string | null): number | null {
   if (!deadline) return null;
   const end = Date.parse(deadline);
-  const now = frozenAt ? Date.parse(frozenAt) : serverNow();
-  return Math.max(0, Math.ceil((end - now) / 1000));
+  const at = frozenAt ? Date.parse(frozenAt) : now;
+  if (!Number.isFinite(end) || !Number.isFinite(at)) return null;
+  return Math.max(0, Math.ceil((end - at) / 1000));
+}
+
+/** 서버 시각 기준 남은 초. 0이 되면 다시 그리기를 멈춘다. */
+export function useCountdown(deadline: string | null | undefined, serverNow: () => number, frozenAt?: string | null): number | null {
+  const [, setTick] = useState(0);
+  const left = secondsLeft(deadline, serverNow(), frozenAt);
+  const running = !!deadline && !frozenAt && left !== null && left > 0;
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setTick((x) => x + 1), 250);
+    return () => clearInterval(id);
+  }, [running, deadline]);
+  return left;
 }
 
 /** 마감 시각이 지나면 한 번 서버 정비(tick)를 요청하고 다시 불러온다. */
@@ -281,7 +313,7 @@ export function useDeadlineTick(roomId: string | null, deadline: string | null |
     const jitter = 200 + Math.floor(Math.random() * 1300);
     const ms = Date.parse(deadline) - serverNow() + jitter;
     let t: ReturnType<typeof setTimeout>;
-    // 다른 처리가 서버 잠금을 쥐고 있으면(busy) 잠깐 뒤 두 번까지 다시 요청한다.
+    // 다른 처리가 서버 잠금을 쥐고 있으면(busy) 잠깐 뒤 다섯 번까지 다시 요청한다.
     const run = async (tries: number) => {
       let busy = false;
       try {
@@ -291,7 +323,7 @@ export function useDeadlineTick(roomId: string | null, deadline: string | null |
         /* 하트비트가 다시 처리 */
       }
       if (!alive) return;
-      if (busy && tries < 2) {
+      if (busy && tries < 5) {
         t = setTimeout(() => void run(tries + 1), 400 + Math.floor(Math.random() * 600));
         return;
       }

@@ -16,14 +16,15 @@ export function parseAmountText(t: string): { value: number; measure: "volume" |
 
 /**
  * CSV 만들기. UTF-8 BOM을 붙여 엑셀에서 한글이 깨지지 않게 하고,
- * 학생이 입력한 글자가 =, +, -, @ 로 시작하면 수식으로 실행되지 않도록 앞에 ' 를 붙인다.
+ * 학생이 입력한 글자가 (앞 공백·탭·줄바꿈을 건너뛰고) =, +, -, @, | 로 시작하거나 탭·줄바꿈으로 시작하면
+ * 수식으로 실행되지 않도록 앞에 ' 를 붙인다.
  */
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
   const esc = (v: string | number | null | undefined) => {
     if (v == null) return "";
     let s = String(v);
-    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    if (typeof v === "string" && /^(?:[\s\t\r\n]*[=+\-@|]|[\t\r\n])/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  return "﻿" + rows.map((r) => r.map(esc).join(",")).join("\r\n");
+  return "\uFEFF" + rows.map((r) => r.map(esc).join(",")).join("\r\n");
 }

@@ -17,6 +17,8 @@ export function classifyAnswer(q: { kind: CalcKind; a: number; b: number }, subm
   const diff = submitted - answer;
   const other = computeAnswer(q.kind === "add" ? "sub" : "add", q.a, q.b);
   if (submitted === other) return "operation";
+  // 덧셈인데 큰 수에서 작은 수를 뺀 경우 (a < b여도 뺄셈 혼동으로 본다)
+  if (q.kind === "add" && submitted === Math.abs(q.a - q.b)) return "operation";
   if (needsRegroup(q) && Math.abs(diff) === 1000) return "regroup";
   // 1 L를 100 mL처럼 다룸(±900), 10배·100배 차이, L와 mL 자리 혼동
   if (Math.abs(diff) === 900 || submitted * 10 === answer || submitted === answer * 10 || submitted * 100 === answer || submitted === answer * 100) {

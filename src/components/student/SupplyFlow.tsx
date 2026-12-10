@@ -40,7 +40,15 @@ export function SupplyFlow({ v, act, open, onClose }: { v: StudentView; act: Act
   }, [offer, onClose]);
 
   const close = async () => {
-    if (offer) await act("close_supply", { p_offer_id: offer.id });
+    if (busy) return;
+    if (offer) {
+      setBusy(true);
+      try {
+        await act("close_supply", { p_offer_id: offer.id });
+      } finally {
+        setBusy(false);
+      }
+    }
     onClose();
   };
 
@@ -48,6 +56,7 @@ export function SupplyFlow({ v, act, open, onClose }: { v: StudentView; act: Act
     <Modal
       open={open && !s.mission_completed}
       onClose={() => void close()}
+      closeOnBackdrop={!offer}
       title={
         <span className="flex items-center gap-2">
           <Gift className="text-gold-dark" /> 보급 상자

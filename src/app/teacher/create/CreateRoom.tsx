@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sparkles } from "lucide-react";
-import { ConfigMissing, Parchment, Toggle, toast } from "@/components/ui/kit";
+import { ConfigMissing, Modal, Parchment, Toggle, toast } from "@/components/ui/kit";
 import { SettingsForm } from "@/components/teacher/SettingsForm";
 import { saveAdminKey } from "@/lib/adminKeys";
 import { STORAGE_KEYS, storageSet } from "@/lib/storage";
@@ -18,10 +18,13 @@ export function CreateRoom() {
   const [s, setS] = useState<RoomSettings>(DEFAULT_SETTINGS);
   const [dev, setDev] = useState(false);
   const [busy, setBusy] = useState(false);
+  // 이 기기에 관리 키를 저장하지 못했을 때(사생활 보호 모드 등) 한 번만 보여 준다
+  const [unsaved, setUnsaved] = useState<{ room_id: string; room_code: string; admin_key: string } | null>(null);
 
   if (!isSupabaseConfigured) return <ConfigMissing />;
 
   const create = async () => {
+    if (busy) return;
     setBusy(true);
     try {
       const r = await rpc<{ room_id: string; room_code: string; admin_key: string }>("create_room", {
@@ -30,8 +33,12 @@ export function CreateRoom() {
         p_settings: clampSettings(s),
         p_dev: dev,
       });
-      saveAdminKey(r.room_id, r.room_code, r.admin_key);
+      const saved = saveAdminKey(r.room_id, r.room_code, r.admin_key);
       storageSet("session", STORAGE_KEYS.newRoom, r.room_id);
+      if (!saved) {
+        setUnsaved(r);
+        return;
+      }
       router.push(`/teacher/room/${r.room_id}`);
     } catch (e) {
       toast(e instanceof GameError ? e.friendly : "만들지 못했어요.", "bad");
@@ -57,6 +64,22 @@ export function CreateRoom() {
       <button className="btn btn-gold btn-lg mt-4 w-full" disabled={busy || !name.trim()} onClick={create}>
         <Sparkles /> 게임방 만들기
       </button>
+      <Modal open={!!unsaved} title="관리 키를 꼭 적어 두세요">
+        {unsaved && (
+          <div data-testid="unsaved-key">
+            <p className="mb-2">이 기기(브라우저)에 관리 키를 저장하지 못했어요. 접속 정보가 지워지면 이 키가 있어야 게임방을 다시 관리할 수 있어요. 지금 한 번만 보여 드려요.</p>
+            <div className="rounded-2xl bg-white/70 p-3 font-display text-xl">
+              참여 코드: {unsaved.room_code}
+              <br />
+              관리 키: <span className="select-all">{unsaved.admin_key}</span>
+            </div>
+            <p className="mt-2 text-sm text-berry-dark">관리 키는 학생에게 보여 주지 마세요.</p>
+            <button className="btn btn-gold mt-3 w-full" onClick={() => router.push(`/teacher/room/${unsaved.room_id}`)}>
+              적어 두었어요 · 게임방으로 가기
+            </button>
+          </div>
+        )}
+      </Modal>
     </Parchment>
   );
 }

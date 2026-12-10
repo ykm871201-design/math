@@ -110,7 +110,7 @@ export function StudentGame({ roomId, onLeft }: { roomId: string; onLeft: (why: 
       <AnimatePresence>
         {round?.status === "paused" && (
           <motion.div
-            className="fixed inset-0 z-40 flex items-center justify-center bg-night-dark/70 p-4"
+            className="fixed inset-0 z-[55] flex items-center justify-center bg-night-dark/70 p-4"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

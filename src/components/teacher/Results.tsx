@@ -22,20 +22,34 @@ export function Results({ roomId }: { roomId: string }) {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
+    let alive = true;
     rpc<TeacherView>("get_teacher_view", { p_room_id: roomId })
       .then((t) => {
+        if (!alive) return;
         setRounds(t.rounds);
         setRoundId(t.rounds[0]?.id ?? null);
         if (!t.rounds.length) setErr("아직 진행한 게임이 없어요.");
       })
-      .catch((e) => setErr(e instanceof GameError ? e.friendly : "불러오지 못했어요."));
+      .catch((e) => alive && setErr(e instanceof GameError ? e.friendly : "불러오지 못했어요."));
+    return () => {
+      alive = false;
+    };
   }, [roomId]);
 
   useEffect(() => {
     if (!roundId) return;
+    // 회차를 빠르게 바꿀 때 늦게 온 이전 회차 응답이 화면을 덮어쓰지 않게 한다
+    let alive = true;
     rpc<ResultsView>("get_results", { p_room_id: roomId, p_round_id: roundId })
-      .then(setData)
-      .catch((e) => setErr(e instanceof GameError ? e.friendly : "불러오지 못했어요."));
+      .then((d) => {
+        if (!alive) return;
+        setData(d);
+        setErr(null);
+      })
+      .catch((e) => alive && setErr(e instanceof GameError ? e.friendly : "불러오지 못했어요."));
+    return () => {
+      alive = false;
+    };
   }, [roomId, roundId]);
 
   const rows = useMemo(() => {
@@ -71,7 +85,7 @@ export function Results({ roomId }: { roomId: string }) {
       active: r.p.status === "active",
     }));
     const settings = data.room.settings;
-    return data.room.mode === "team" ? { teams: rankTeams(data.teams, rp, settings.teamWinRule), people: rankIndividuals(rp) } : { teams: null, people: rankIndividuals(rp) };
+    return data.room.mode === "team" ? { teams: rankTeams(data.teams, rp, settings.teamWinRule, settings.handSize ?? 2), people: rankIndividuals(rp) } : { teams: null, people: rankIndividuals(rp) };
   }, [data, rows]);
 
   if (err && !data) return <div className="p-6"><ErrorBox text={err} /><Link href={`/teacher/room/${roomId}`} className="btn btn-paper mt-4">대시보드로</Link></div>;
@@ -135,6 +149,11 @@ export function Results({ roomId }: { roomId: string }) {
 
   return (
     <div className="mx-auto max-w-6xl p-4 print:p-0">
+      {err && (
+        <p className="mb-3 rounded-xl bg-berry/20 p-2 print:hidden" role="alert">
+          {err} (이전에 불러온 결과를 보여 주고 있어요)
+        </p>
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
         <Link href={`/teacher/room/${roomId}`} className="btn btn-paper btn-sm">
           <ArrowLeft size={18} /> 대시보드
@@ -172,6 +191,11 @@ export function Results({ roomId }: { roomId: string }) {
           {new Date(data.round.started_at).toLocaleString("ko-KR")}
           {data.round.status !== "finished" && " · 아직 진행 중"}
         </p>
+        {data.room.legacy && (
+          <p className="mt-2 rounded-xl bg-gold/30 p-2 text-sm" data-testid="legacy-round">
+            이 회차는 기록 보존 기능이 생기기 전에 진행되어 당시 모둠 정보가 남아 있지 않아요. 학생별 기록으로만 보여 드려요.
+          </p>
+        )}
       </section>
 
       <div className="grid gap-3 lg:grid-cols-2">

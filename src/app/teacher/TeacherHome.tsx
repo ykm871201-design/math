@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { DoorOpen, KeyRound, Plus, Trash2 } from "lucide-react";
+import { DoorOpen, History, KeyRound, Plus, Trash2 } from "lucide-react";
 import { ConfigMissing, Parchment, Spinner, toast } from "@/components/ui/kit";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
-import { GameError, rpc } from "@/lib/supabase/rpc";
+import { GameError, rpc, rpcOk } from "@/lib/supabase/rpc";
+import { loadAdminKeys, removeAdminKey, restorableRooms, saveAdminKey } from "@/lib/adminKeys";
 
 interface MyRoom {
   id: string;
@@ -28,6 +29,7 @@ export function TeacherHome() {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [restoring, setRestoring] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -41,14 +43,40 @@ export function TeacherHome() {
 
   if (!isSupabaseConfigured) return <ConfigMissing />;
 
+  // 접속 정보를 지워 계정이 바뀌면 「내 게임방」에서 사라진다 → 이 기기에 남은 관리 키로 한 번에 다시 가져오기
+  const restorable = rooms ? restorableRooms(loadAdminKeys(), rooms.map((r) => r.id)) : [];
+
   const claim = async () => {
+    if (busy) return;
     setBusy(true);
     try {
-      const r = await rpc<{ room_id: string }>("claim_room", { p_code: code.trim(), p_admin_key: key.trim() });
+      const c = code.trim();
+      const k = key.trim();
+      const r = await rpcOk<{ room_id: string }>("claim_room", { p_code: c, p_admin_key: k });
+      saveAdminKey(r.room_id, c, k);
       router.push(`/teacher/room/${r.room_id}`);
     } catch (e) {
       toast(e instanceof GameError ? e.friendly : "다시 시도해 주세요.", "bad");
       setBusy(false);
+    }
+  };
+
+  const restore = async (it: { roomId: string; code: string; key: string }) => {
+    if (restoring) return;
+    setRestoring(it.roomId);
+    try {
+      await rpcOk("claim_room", { p_code: it.code, p_admin_key: it.key });
+      toast("게임방을 다시 가져왔어요.", "good");
+      setReload((x) => x + 1);
+    } catch (e) {
+      // 이미 지워졌거나(14일 경과) 키가 맞지 않는 방은 목록에서 정리한다
+      if (e instanceof GameError && (e.code === "BAD_ADMIN_KEY" || e.code === "ROOM_NOT_FOUND")) {
+        removeAdminKey(it.roomId);
+        toast("이 게임방은 이미 지워졌거나 가져올 수 없어요.", "bad");
+        setReload((x) => x + 1);
+      } else toast(e instanceof GameError ? e.friendly : "다시 시도해 주세요.", "bad");
+    } finally {
+      setRestoring(null);
     }
   };
 
@@ -89,6 +117,7 @@ export function TeacherHome() {
                     if (!confirm(`「${r.name}」 게임방과 학생 기록을 모두 지울까요? 되돌릴 수 없어요.`)) return;
                     try {
                       await rpc("delete_room", { p_room_id: r.id });
+                      removeAdminKey(r.id);
                       toast("지웠어요.", "good");
                       setReload((x) => x + 1);
                     } catch (e) {
@@ -101,6 +130,24 @@ export function TeacherHome() {
               </li>
             ))}
           </ul>
+        )}
+        {restorable.length > 0 && (
+          <div className="mt-4 rounded-2xl border-2 border-dashed border-wood/40 bg-white/40 p-3" data-testid="restorable-rooms">
+            <h3 className="mb-1 flex items-center gap-2 font-display text-lg">
+              <History size={20} /> 이 기기에 저장된 방 다시 가져오기
+            </h3>
+            <p className="mb-2 text-sm text-wood">접속 정보를 지웠거나 새로 로그인해서 목록에서 빠진 게임방이에요. 이 기기에 관리 키가 남아 있어 바로 가져올 수 있어요.</p>
+            <ul className="space-y-2">
+              {restorable.map((it) => (
+                <li key={it.roomId} className="flex items-center gap-2 rounded-xl bg-white/60 p-2">
+                  <span className="flex-1 font-display">참여 코드 {it.code}</span>
+                  <button className="btn btn-blue btn-sm" disabled={!!restoring} onClick={() => void restore(it)}>
+                    <KeyRound size={16} /> {restoring === it.roomId ? "가져오는 중…" : "다시 가져오기"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         <p className="mt-3 text-sm text-wood">게임방과 학생 기록은 만든 지 14일이 지나면 자동으로 지워져요.</p>
       </Parchment>

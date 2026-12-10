@@ -6,7 +6,7 @@ import { Delete, LogIn } from "lucide-react";
 import { Animal } from "@/components/art/Animal";
 import { ConfigMissing, Parchment, cx } from "@/components/ui/kit";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
-import { rpc, GameError } from "@/lib/supabase/rpc";
+import { rpcOk, GameError } from "@/lib/supabase/rpc";
 import type { PeekRoom } from "@/lib/types";
 
 export function JoinCode() {
@@ -22,7 +22,7 @@ export function JoinCode() {
     setBusy(true);
     setErr(null);
     try {
-      await rpc<PeekRoom>("peek_room", { p_code: c });
+      await rpcOk<PeekRoom>("peek_room", { p_code: c });
       router.push(`/play/${c}`);
     } catch (e) {
       setErr(e instanceof GameError ? e.friendly : "다시 시도해 주세요.");

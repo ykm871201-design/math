@@ -7,6 +7,7 @@ import { Animal } from "@/components/art/Animal";
 import { Cabin, Lantern, Pine } from "@/components/art/Scenery";
 import { ErrorBox, FullscreenButton, Spinner, cx } from "@/components/ui/kit";
 import { useCountdown, useLiveView } from "@/lib/live";
+import { rankTeams } from "@/lib/game/ranking";
 import { rpc } from "@/lib/supabase/rpc";
 import type { DisplayView } from "@/lib/types";
 
@@ -95,7 +96,21 @@ function TeamRace({ v }: { v: DisplayView }) {
     const progress = t.members.reduce((a, m) => a + (m.completed ? 1 : (m.matching / size) * 0.6), 0) / n;
     return { ...t, done, n, progress: Math.min(1, progress) };
   });
-  const ranked = [...rows].sort((a, b) => b.done / b.n - a.done / a.n);
+  // 결과 리포트와 같은 규칙(rankTeams)으로 순위를 매기고, 서버가 정한 우승 모둠은 항상 1위로 둔다
+  const order = rankTeams(
+    v.teams,
+    v.teams.flatMap((t) => t.members.map((m) => ({ id: m.id, teamId: t.id, missionCompleted: m.completed, completedAt: m.completed_at, matchingCards: m.matching }))),
+    v.room.teamWinRule === "ratio" ? "ratio" : "all",
+    size,
+  );
+  const byId = new Map(rows.map((t) => [t.id, t]));
+  const sorted = [...order].sort((a, b) => (a.teamId === winner ? -1 : b.teamId === winner ? 1 : 0));
+  const ranked: ((typeof rows)[number] & { rank: number })[] = [];
+  sorted.forEach((o, i) => {
+    const prev = ranked[i - 1];
+    const tie = prev && prev.id !== winner && o.teamId !== winner && order.find((x) => x.teamId === prev.id)?.rank === o.rank;
+    ranked.push({ ...byId.get(o.teamId)!, rank: tie ? prev.rank : i + 1 });
+  });
   return (
     <div className="flex flex-1 gap-4">
       <div className="parchment relative flex flex-1 flex-col justify-around overflow-hidden rounded-3xl px-4 py-3">
@@ -118,7 +133,10 @@ function TeamRace({ v }: { v: DisplayView }) {
               <svg className="absolute -top-6 left-[62%] h-10 w-10" viewBox="-30 -72 60 82" aria-hidden>
                 <Pine x={0} y={0} s={0.9} />
               </svg>
-              <motion.div className="absolute top-1/2 -translate-y-1/2" animate={{ left: `calc(${t.progress * 100}% - ${t.progress * 72}px)` }} transition={{ type: "spring", stiffness: 60, damping: 14 }}>
+              <motion.div
+                className="absolute top-1/2 -translate-y-1/2"
+                // 동물 무리의 실제 너비만큼 빼야 도착했을 때 오른쪽 끝을 넘지 않는다 (58px, 겹쳐서 1마리당 38px)
+                animate={{ left: `calc(${t.progress * 100}% - ${t.progress * (58 + 38 * (Math.min(6, t.members.length) - 1 > 0 ? Math.min(6, t.members.length) - 1 : 0))}px)` }} transition={{ type: "spring", stiffness: 60, damping: 14 }}>
                 <div className="flex -space-x-5">
                   {t.members.slice(0, 6).map((m) => (
                     <Animal key={m.id} id={m.avatar} size={58} mood={m.completed ? "happy" : "normal"} />
@@ -138,9 +156,9 @@ function TeamRace({ v }: { v: DisplayView }) {
           <Lantern size={24} /> {finished ? "결과" : "현재 순위"}
         </h2>
         <ol className="space-y-2">
-          {ranked.map((t, i) => (
+          {ranked.map((t) => (
             <li key={t.id} className={cx("flex items-center gap-2 rounded-2xl bg-white/60 p-2", winner === t.id && "ring-4 ring-gold")}>
-              <span className="w-8 text-center font-display text-3xl">{i + 1}</span>
+              <span className="w-8 text-center font-display text-3xl">{t.rank}</span>
               <Animal id={t.avatar} size={40} />
               <span className="flex-1 truncate font-display text-xl">{t.name}</span>
               <span className="font-display text-xl">{Math.round((t.done / t.n) * 100)}%</span>

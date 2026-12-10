@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Heart, Sparkle } from "lucide-react";
 import { Animal } from "@/components/art/Animal";
@@ -27,6 +27,11 @@ export function AfterMission({ v, act }: { v: StudentView; act: Act }) {
   };
   const rank = v.board?.finishers.findIndex((f) => f.id === v.me.id);
 
+  // 화면을 떠난 뒤에 쿨다운 타이머가 상태를 바꾸지 않도록 정리한다
+  const coolTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (coolTimer.current) clearTimeout(coolTimer.current);
+  }, []);
   const cheer = async (id: string) => {
     if (cool) return;
     setCool(true);
@@ -35,11 +40,19 @@ export function AfterMission({ v, act }: { v: StudentView; act: Act }) {
       play("cheer");
       toast("응원을 보냈어요!", "good");
     }
-    setTimeout(() => setCool(false), 8000);
+    if (coolTimer.current) clearTimeout(coolTimer.current);
+    coolTimer.current = setTimeout(() => setCool(false), r ? 8000 : 1500);
   };
 
+  const answering = useRef(false);
   const answer = async (correct: boolean) => {
-    await act("record_extra", { p_correct: correct }, { quiet: true });
+    if (answering.current) return;
+    answering.current = true;
+    try {
+      await act("record_extra", { p_correct: correct }, { quiet: true });
+    } finally {
+      answering.current = false;
+    }
     if (correct) {
       play("correct");
       toast("정답! 멋져요!", "good");

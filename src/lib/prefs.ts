@@ -72,11 +72,17 @@ export function useReducedMotion(): boolean {
   const p = usePrefs();
   const sys = useSyncExternalStore(
     (l) => {
-      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-      mq.addEventListener("change", l);
-      return () => mq.removeEventListener("change", l);
+      // 오래된 브라우저·내장 웹뷰에는 matchMedia나 addEventListener가 없을 수 있다
+      const mq = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+      if (!mq) return () => {};
+      if (typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", l);
+        return () => mq.removeEventListener("change", l);
+      }
+      mq.addListener?.(l);
+      return () => mq.removeListener?.(l);
     },
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => (typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)").matches : false),
     () => false,
   );
   return p.motion === "reduce" || (p.motion === "system" && sys);
