@@ -27,8 +27,8 @@ export function hintsFor(q: Pick<CalcQuestion, "kind" | "a" | "b" | "aFormat" | 
   return hints;
 }
 
-/** 오답 횟수에 따라 열 수 있는 힌트 단계 수 (교사가 추가로 열어 줄 수 있음) */
-export function unlockedHintCount(wrongAttempts: number, teacherGranted: number): number {
-  const auto = wrongAttempts >= 4 ? 3 : wrongAttempts >= 3 ? 2 : wrongAttempts >= 2 ? 1 : 0;
+/** 오답 횟수에 따라 열 수 있는 힌트 단계 수 (교사가 추가로 열어 줄 수 있음; 힌트 꺼짐이면 교사 지급분만 허용) */
+export function unlockedHintCount(wrongAttempts: number, teacherGranted: number, hintsEnabled = true): number {
+  const auto = !hintsEnabled ? 0 : wrongAttempts >= 4 ? 3 : wrongAttempts >= 3 ? 2 : wrongAttempts >= 2 ? 1 : 0;
   return Math.min(3, Math.max(auto, teacherGranted));
 }

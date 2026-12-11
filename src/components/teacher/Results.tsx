@@ -82,7 +82,8 @@ export function Results({ roomId }: { roomId: string }) {
       missionCompleted: r.p.state.mission_completed,
       completedAt: r.p.state.completed_at,
       matchingCards: r.matching,
-      active: r.p.status === "active",
+      // 서버 승리 판정과 동일하게 퇴장·강퇴 및 연결 끊김(away/회수) 학생은 모둠 분모에서 제외
+      active: r.p.status === "active" && r.p.state.phase !== "away" && !r.p.state.reclaimed,
     }));
     const settings = data.room.settings;
     return data.room.mode === "team" ? { teams: rankTeams(data.teams, rp, settings.teamWinRule, settings.handSize ?? 2), people: rankIndividuals(rp) } : { teams: null, people: rankIndividuals(rp) };

@@ -1,12 +1,13 @@
 "use client";
 
+import { useEffect } from "react";
 import { motion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { Clock, Crown, Megaphone, PauseCircle } from "lucide-react";
 import { Animal } from "@/components/art/Animal";
 import { Cabin, Lantern, Pine } from "@/components/art/Scenery";
 import { ErrorBox, FullscreenButton, Spinner, cx } from "@/components/ui/kit";
-import { useCountdown, useLiveView } from "@/lib/live";
+import { useCountdown, useDeadlineTick, useLiveView } from "@/lib/live";
 import { rankTeams } from "@/lib/game/ranking";
 import { rpc } from "@/lib/supabase/rpc";
 import type { DisplayView } from "@/lib/types";
@@ -19,8 +20,18 @@ export function DisplayBoard({ roomId }: { roomId: string }) {
     pollMs: 8000,
   });
   const v = live.data;
+  const r = v?.round ?? null;
+  const playing = r?.status === "playing";
+  // 전자칠판만 켜져 있어도 종료 시각 도달 및 연결 끊김 정비가 멈추지 않도록 tick 호출
+  useDeadlineTick(roomId, playing ? r.ends_at : null, live.serverNow, live.refresh);
+  useEffect(() => {
+    if (!playing) return;
+    const t = setInterval(() => {
+      void rpc("tick", { p_room_id: roomId }).catch(() => {});
+    }, 15_000);
+    return () => clearInterval(t);
+  }, [playing, roomId]);
   if (!v) return live.error ? <div className="p-6"><ErrorBox text={live.error.friendly} onRetry={live.refresh} /></div> : <Spinner />;
-  const r = v.round;
   const lobby = !r || v.room.status === "lobby";
   return (
     <div className="flex min-h-dvh flex-col p-4">
@@ -88,19 +99,30 @@ function LobbyBoard({ v }: { v: DisplayView }) {
 /** 모둠 대결: 눈길을 따라 산장으로 가는 경주판 */
 function TeamRace({ v }: { v: DisplayView }) {
   const size = v.room.handSize ?? 2;
-  const winner = v.round?.winner_team_id;
+  const rule = v.room.teamWinRule === "ratio" ? "ratio" : "all";
+  const winner = rule === "all" ? v.round?.winner_team_id : null;
   const finished = v.round?.status === "finished";
   const rows = v.teams.map((t) => {
-    const n = Math.max(1, t.members.length);
-    const done = t.members.filter((m) => m.completed).length;
-    const progress = t.members.reduce((a, m) => a + (m.completed ? 1 : (m.matching / size) * 0.6), 0) / n;
-    return { ...t, done, n, progress: Math.min(1, progress) };
+    const activeMembers = t.members.filter((m) => !m.away);
+    const total = activeMembers.length;
+    const done = activeMembers.filter((m) => m.completed).length;
+    const progress = total > 0 ? activeMembers.reduce((a, m) => a + (m.completed ? 1 : (m.matching / size) * 0.6), 0) / total : 0;
+    return { ...t, activeMembers, done, total, progress: Math.min(1, progress) };
   });
-  // 결과 리포트와 같은 규칙(rankTeams)으로 순위를 매기고, 서버가 정한 우승 모둠은 항상 1위로 둔다
+  // 결과 리포트와 같은 규칙(rankTeams)으로 순위를 매기고, '모두 완료' 규칙일 때만 서버가 정한 우승 모둠을 1위로 둔다
   const order = rankTeams(
     v.teams,
-    v.teams.flatMap((t) => t.members.map((m) => ({ id: m.id, teamId: t.id, missionCompleted: m.completed, completedAt: m.completed_at, matchingCards: m.matching }))),
-    v.room.teamWinRule === "ratio" ? "ratio" : "all",
+    v.teams.flatMap((t) =>
+      t.members.map((m) => ({
+        id: m.id,
+        teamId: t.id,
+        missionCompleted: m.completed,
+        completedAt: m.completed_at,
+        matchingCards: m.matching,
+        active: !m.away,
+      })),
+    ),
+    rule,
     size,
   );
   const byId = new Map(rows.map((t) => [t.id, t]));
@@ -121,7 +143,7 @@ function TeamRace({ v }: { v: DisplayView }) {
                 <Animal id={t.avatar} size={44} /> {t.name}
               </div>
               <div className="font-display text-xl">
-                {t.done}/{t.n}명 도착
+                {t.done}/{t.total}명 도착
               </div>
             </div>
             {/* 눈길 */}
@@ -136,16 +158,16 @@ function TeamRace({ v }: { v: DisplayView }) {
               <motion.div
                 className="absolute top-1/2 -translate-y-1/2"
                 // 동물 무리의 실제 너비만큼 빼야 도착했을 때 오른쪽 끝을 넘지 않는다 (58px, 겹쳐서 1마리당 38px)
-                animate={{ left: `calc(${t.progress * 100}% - ${t.progress * (58 + 38 * (Math.min(6, t.members.length) - 1 > 0 ? Math.min(6, t.members.length) - 1 : 0))}px)` }} transition={{ type: "spring", stiffness: 60, damping: 14 }}>
+                animate={{ left: `calc(${t.progress * 100}% - ${t.progress * (58 + 38 * (Math.min(6, t.activeMembers.length) - 1 > 0 ? Math.min(6, t.activeMembers.length) - 1 : 0))}px)` }} transition={{ type: "spring", stiffness: 60, damping: 14 }}>
                 <div className="flex -space-x-5">
-                  {t.members.slice(0, 6).map((m) => (
+                  {t.activeMembers.slice(0, 6).map((m) => (
                     <Animal key={m.id} id={m.avatar} size={58} mood={m.completed ? "happy" : "normal"} />
                   ))}
                 </div>
               </motion.div>
             </div>
             <div className="relative w-28 shrink-0">
-              <Cabin className="w-full" lit={t.done === t.n} />
+              <Cabin className="w-full" lit={t.total > 0 && t.done === t.total} />
               {winner === t.id && <Crown className="absolute -top-2 left-1/2 -translate-x-1/2 text-gold" size={40} fill="#e5b65a" />}
             </div>
           </div>
@@ -161,7 +183,7 @@ function TeamRace({ v }: { v: DisplayView }) {
               <span className="w-8 text-center font-display text-3xl">{t.rank}</span>
               <Animal id={t.avatar} size={40} />
               <span className="flex-1 truncate font-display text-xl">{t.name}</span>
-              <span className="font-display text-xl">{Math.round((t.done / t.n) * 100)}%</span>
+              <span className="font-display text-xl">{t.total > 0 ? Math.round((t.done / t.total) * 100) : 0}%</span>
             </li>
           ))}
         </ol>

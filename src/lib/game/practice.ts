@@ -393,6 +393,11 @@ export function pickSupplyCard(s: PracticeState, offerId: string, giveId: string
   };
 }
 
+export function closeSupply(s: PracticeState): PracticeState {
+  if (s.phase !== "supply_question" && s.phase !== "supply_pick") return s;
+  return { ...s, phase: "ready", supplyOffer: [], supplyQuestion: null, message: null };
+}
+
 export function canClaimMission(s: PracticeState): boolean {
   return (s.phase === "ready" || s.phase === "lost") && isHandComplete(s.hand, s.target, s.handSize);
 }

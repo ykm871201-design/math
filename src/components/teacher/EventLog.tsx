@@ -29,7 +29,7 @@ const LABEL: Record<string, string> = {
 
 export function EventLog({ v }: { v: TeacherView }) {
   if (v.events.length === 0) return null;
-  const name = (id: string | null) => (id ? v.players.find((p) => p.id === id)?.name ?? "학생" : "");
+  const name = (e: TeacherView["events"][number]) => e.player_name ?? (e.player_id ? v.players.find((p) => p.id === e.player_id)?.name ?? "학생" : "");
   return (
     <details className="parchment rounded-3xl p-3">
       <summary className="cursor-pointer font-display text-lg">최근 기록 ({v.events.length})</summary>
@@ -38,7 +38,7 @@ export function EventLog({ v }: { v: TeacherView }) {
           <li key={e.id} className="flex gap-2">
             <span className="w-20 shrink-0 text-wood">{new Date(e.at).toLocaleTimeString("ko-KR")}</span>
             <span className="font-bold">{LABEL[e.type] ?? e.type}</span>
-            <span>{name(e.player_id)}</span>
+            <span>{name(e)}</span>
           </li>
         ))}
       </ul>

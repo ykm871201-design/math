@@ -20,6 +20,7 @@ import {
   canOpenSupply,
   chooseRps,
   claimMission,
+  closeSupply,
   continueAfterLoss,
   exchangeCards,
   findOpponent,
@@ -399,6 +400,9 @@ function PracticeBoard({
                     update(n);
                   }}
                 />
+                <button className="btn btn-paper btn-sm" onClick={() => update(closeSupply(s))}>
+                  닫기
+                </button>
               </div>
             )}
             {s.phase === "supply_pick" && <SupplyPick s={s} update={update} />}
@@ -473,18 +477,23 @@ function SupplyPick({ s, update }: { s: PracticeState; update: (n: PracticeState
           <PotionCard key={c.id} card={toView(c)} size="sm" selected={give === c.id} mark={give === c.id ? "give" : undefined} disabled={c.protected} onClick={() => setGive(c.id)} />
         ))}
       </div>
-      <button
-        className="btn btn-green"
-        disabled={!pick || !give}
-        onClick={() => {
-          const n = pickSupplyCard(s, pick!, give!);
-          play(n.phase === "ready" ? "swap" : "wrong");
-          if (n.phase !== "ready") setPick(null);
-          update(n);
-        }}
-      >
-        이 카드로 바꾸기
-      </button>
+      <div className="flex flex-wrap justify-center gap-2">
+        <button
+          className="btn btn-green"
+          disabled={!pick || !give}
+          onClick={() => {
+            const n = pickSupplyCard(s, pick!, give!);
+            play(n.phase === "ready" ? "swap" : "wrong");
+            if (n.phase !== "ready") setPick(null);
+            update(n);
+          }}
+        >
+          이 카드로 바꾸기
+        </button>
+        <button className="btn btn-paper" onClick={() => update(closeSupply(s))}>
+          닫기
+        </button>
+      </div>
     </div>
   );
 }

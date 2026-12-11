@@ -213,15 +213,15 @@ export interface TeacherView {
   players: TeacherPlayer[];
   matches: { id: string; a: string; b: string | null; kind: "player" | "computer"; computer_name: string | null; status: string; rps_round: number; winner_id: string | null }[];
   card_stats: { hand: number; supply: number; offer: number; computer: number; minted: number; total: number } | null;
-  events: { id: number; type: string; player_id: string | null; data: Record<string, unknown>; at: string }[];
+  events: { id: number; type: string; player_id: string | null; player_name?: string | null; data: Record<string, unknown>; at: string }[];
 }
 
 export interface DisplayView {
   server_now: string;
   room: { id: string; code: string; name: string; mode: "team" | "individual"; status: RoomStatus; announcement: string | null; showRanking: string; teamWinRule: string; handSize?: number };
   round: { id: string; no: number; status: RoundStatus; started_at: string; ends_at: string | null; paused_at: string | null; finished_at: string | null; winner_team_id: string | null } | null;
-  teams: { id: string; name: string; avatar: string; color: string; members: { id: string; name: string; avatar: string; completed: boolean; completed_at: string | null; matching: number }[] }[];
-  players: { id: string; name: string; avatar: string; team_id: string | null; completed: boolean; completed_at: string | null; matching: number }[];
+  teams: { id: string; name: string; avatar: string; color: string; members: { id: string; name: string; avatar: string; completed: boolean; completed_at: string | null; matching: number; away?: boolean }[] }[];
+  players: { id: string; name: string; avatar: string; team_id: string | null; completed: boolean; completed_at: string | null; matching: number; away?: boolean }[];
 }
 
 export interface ResultsView {
@@ -246,6 +246,8 @@ export interface ResultsView {
       mission_completed: boolean;
       completed_at: string | null;
       completion_seq: number | null;
+      phase?: Phase;
+      reclaimed?: boolean;
       wrong_attempts: number;
       hints_used: number;
       wins: number;

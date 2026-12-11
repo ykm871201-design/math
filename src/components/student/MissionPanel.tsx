@@ -31,8 +31,9 @@ export function MissionPanel({ v, act }: { v: StudentView; act: Act }) {
   const q = toQView(s.question);
   const [nudge, setNudge] = useState<string | null>(null);
   const hints = hintsFor(q);
-  const hintsAllowed = v.room.settings.hintsEnabled || s.hint_granted > 0;
-  const unlocked = Math.min(hints.length, unlockedHintCount(s.wrong_attempts, s.hint_granted));
+  const hintsEnabled = v.room.settings.hintsEnabled;
+  const hintsAllowed = hintsEnabled || s.hint_granted > 0;
+  const unlocked = Math.min(hints.length, unlockedHintCount(s.wrong_attempts, s.hint_granted, hintsEnabled));
   const m: Measure = s.target_unit ?? measureOf(q.aFormat);
   const size = s.hand_size ?? 2;
   const matching = s.target_ml != null ? s.hand.filter((c) => c.value_ml === s.target_ml && measureOf(c.format) === m).length : 0;
@@ -74,7 +75,13 @@ export function MissionPanel({ v, act }: { v: StudentView; act: Act }) {
               shown={s.hints_used}
               canMore={s.hints_used < unlocked}
               onMore={() => void act("use_hint")}
-              note={s.hints_used >= unlocked && unlocked < hints.length ? (s.wrong_attempts < 2 ? "두 번 틀리면 힌트가 열려요." : "한 번 더 해 보면 다음 힌트가 열려요.") : undefined}
+              note={
+                hintsEnabled && s.hints_used >= unlocked && unlocked < hints.length
+                  ? s.wrong_attempts < 2
+                    ? "두 번 틀리면 힌트가 열려요."
+                    : "한 번 더 해 보면 다음 힌트가 열려요."
+                  : undefined
+              }
             />
           )}
         </>
