@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { ensureSession, supabase } from "./supabase/client";
+import { withDeadline } from "./supabase/deadline";
 import { GameError, rpc } from "./supabase/rpc";
 import { LiveSync } from "./liveSync";
 
@@ -21,6 +22,8 @@ interface Options<T> {
   topics: SignalTopic[] | ((data: T | null) => SignalTopic[]);
   /** 놓친 신호를 대비한 보조 확인 주기(ms) */
   pollMs: number;
+  /** 첫 알림부터 이 시간 동안 들어온 갱신 요청을 한 번에 처리한다. */
+  batchMs?: number;
   /** 버전 변화가 없어도 이 시간이 지나면 다시 불러온다(ms). 남은 시간·보급 대기처럼 시간에 따라 바뀌는 정보용 */
   maxStaleMs?: number;
   /** 학생용: 하트비트 RPC (접속 유지 + 서버 정비 + 버전 확인) */
@@ -34,6 +37,7 @@ export interface LiveView<T> {
   /** 서버 시각 - 내 기기 시각 (ms) */
   offsetMs: number;
   realtimeOk: boolean;
+  delayed: boolean;
   refresh: () => void;
   serverNow: () => number;
 }
@@ -48,6 +52,8 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<GameError | null>(null);
   const [offsetMs, setOffsetMs] = useState(0);
+  const [slowView, setSlowView] = useState(false);
+  const [slowBeat, setSlowBeat] = useState(false);
   const [realtimeOk, setRealtimeOk] = useState(false);
 
   const loadRef = useRef(opts.load);
@@ -68,50 +74,67 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
   const alive = useRef(true);
   const offsetRef = useRef(0);
 
-  const doLoad = useCallback(async () => {
+  const batchMs = opts.batchMs ?? 60;
+  const doLoad = useCallback(async function load() {
+    timer.current = null;
+    if (!alive.current) return;
     if (inflight.current) {
       dirty.current = true;
       return;
     }
     inflight.current = true;
+    dirty.current = false;
+    const snap = sync.beginLoad();
+    const t0 = Date.now();
+    const slow = setTimeout(() => { if (alive.current) setSlowView(true); }, 2500);
     try {
-      do {
-        dirty.current = false;
-        const snap = sync.beginLoad();
-        const t0 = Date.now();
-        const v = await loadRef.current();
-        const t1 = Date.now();
-        if (!alive.current) return;
-        if (v && v.server_now) {
-          const off = Date.parse(v.server_now) - (t0 + t1) / 2;
-          if (Number.isFinite(off)) {
-            // 자식 컴포넌트가 이번 렌더에서 바로 serverNow()를 쓰므로 ref를 먼저 맞춘다
-            offsetRef.current = off;
-            setOffsetMs(off);
-          }
+      const v = await loadRef.current();
+      const t1 = Date.now();
+      if (!alive.current) return;
+      // 재시도·장시간 지연된 표본은 카운트다운 기준을 흔들지 않게 제외한다.
+      if (v?.server_now && (t1 - t0 < 2000 || sync.lastOkAt === null)) {
+        const off = Date.parse(v.server_now) - (t0 + t1) / 2;
+        if (Number.isFinite(off)) {
+          offsetRef.current = off;
+          setOffsetMs(off);
         }
-        sync.loadOk(snap, Date.now());
-        setData(v);
-        setError(null);
-      } while (dirty.current && alive.current);
+      }
+      sync.loadOk(snap, t1);
+      setSlowView(false);
+      setData(v);
+      setError(null);
     } catch (e) {
       sync.loadFailed();
-      if (alive.current) setError(e instanceof GameError ? e : new GameError(e));
+      const err = e instanceof GameError ? e : new GameError(e);
+      if (alive.current) {
+        setError(err);
+        setSlowView(true);
+      }
     } finally {
+      clearTimeout(slow);
       inflight.current = false;
+      // 실패한 조회 중 받은 신호도 버리지 않는다. 연속 실패 시 재요청 폭주를 막는다.
+      if (dirty.current && alive.current && !timer.current) {
+        timer.current = setTimeout(() => void load(), sync.failed ? 1200 + Math.random() * 800 : batchMs);
+      }
     }
-  }, [sync]);
+  }, [batchMs, sync]);
 
   const refresh = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void doLoad(), 60);
-  }, [doLoad]);
+    if (!alive.current || timer.current) return;
+    if (inflight.current) {
+      dirty.current = true;
+      return;
+    }
+    timer.current = setTimeout(() => void doLoad(), batchMs);
+  }, [batchMs, doLoad]);
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
       if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
     };
   }, []);
 
@@ -159,10 +182,15 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
     const connect = async () => {
       if (cancelled) return;
       const my = ++gen;
-      await drop(true);
+      setRealtimeOk(false);
       try {
-        await ensureSession();
-        await supabase().realtime.setAuth();
+        await withDeadline(12_000, async (signal) => {
+          await drop(true);
+          if (cancelled || my !== gen || signal.aborted) return;
+          await ensureSession();
+          if (cancelled || my !== gen || signal.aborted) return;
+          await supabase().realtime.setAuth();
+        });
       } catch {
         if (my !== gen) return;
         setRealtimeOk(false);
@@ -175,6 +203,7 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
       chans = topics.map((topic) => {
         const ch = sb.channel(topic, { config: { private: true } });
         ch.on("broadcast", { event: "sig" }, (msg) => {
+          if (cancelled || my !== gen) return;
           const ver = Number((msg.payload as { v?: number } | undefined)?.v ?? 0);
           if (topic.startsWith("player:")) sync.signal("player", ver);
           else if (topic.startsWith("room:")) sync.signal("room", ver);
@@ -238,10 +267,13 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
     const beat = async () => {
       if (stop || inBeat) return; // 이전 하트비트가 아직 진행 중이면 겹치지 않게
       inBeat = true;
+      let retry = false;
+      const slow = hbRef.current ? setTimeout(() => { if (!stop) setSlowBeat(true); }, 2500) : undefined;
       try {
         if (hbRef.current) {
           const hb = await hbRef.current();
           if (stop) return;
+          setSlowBeat(false);
           sync.heartbeat(hb);
           // 놓친 신호, 실패했던 불러오기, Realtime 끊김, 오래된 화면(시간에 따라 바뀌는 정보) 중 하나면 다시 불러온다
           if (sync.needsRefresh(Date.now(), realtimeOkRef.current, staleRef.current)) refresh();
@@ -251,13 +283,19 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
       } catch (e) {
         // 퇴장·강퇴는 삼키지 않고 화면에 알린다. 그 밖의 오류는 다음 주기에 다시.
         const ge = e instanceof GameError ? e : new GameError(e);
+        if (!stop) {
+          setSlowBeat(true);
+          retry = ge.code === "NETWORK" || ge.code === "REQUEST_TIMEOUT";
+        }
         if (!stop && alive.current && (ge.code === "KICKED" || ge.code === "NOT_IN_ROOM")) setError(ge);
       } finally {
+        clearTimeout(slow);
         inBeat = false;
       }
       if (stop) return;
       clearTimeout(t);
-      t = setTimeout(beat, document.hidden ? opts.pollMs * 2 : opts.pollMs);
+      const delay = retry ? 1500 + Math.random() * 1000 : opts.pollMs;
+      t = setTimeout(beat, document.hidden ? opts.pollMs * 2 : delay);
     };
     t = setTimeout(beat, hbRef.current ? 300 : opts.pollMs);
     const onVis = () => {
@@ -266,7 +304,10 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
         void beat();
       }
     };
-    const onOnline = () => refresh();
+    const onOnline = () => {
+      refresh();
+      onVis();
+    };
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("online", onOnline);
     return () => {
@@ -279,7 +320,7 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
 
   const serverNow = useCallback(() => Date.now() + offsetRef.current, []);
 
-  return { data, error, offsetMs, realtimeOk, refresh, serverNow };
+  return { data, error, offsetMs, realtimeOk, delayed: slowView || slowBeat, refresh, serverNow };
 }
 
 /** 남은 초 (마감·멈춘 시각이 잘못된 값이면 null) */

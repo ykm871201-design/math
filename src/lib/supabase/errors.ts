@@ -63,11 +63,14 @@ export const ERROR_TEXT: Record<string, string> = {
   SUPABASE_NOT_CONFIGURED: "서버 연결 설정이 아직 없어요. docs/SETUP.md의 환경 변수 설정을 확인해 주세요.",
   ANON_DISABLED: "서버에서 익명 로그인이 꺼져 있어요. 선생님: Supabase의 Allow anonymous sign-ins를 켜 주세요.",
   AUTH_RATE_LIMIT: "지금 들어오는 친구가 너무 많아요. 잠시 후 다시 해 보세요. (선생님: Supabase 익명 로그인 횟수 제한을 올려 주세요.)",
+  REQUEST_TIMEOUT: "응답이 늦어지고 있어요. 화면을 확인한 뒤 다시 시도해 주세요.",
+  SERVER_TIMEOUT: "게임 서버가 바빠요. 잠시 후 다시 시도해 주세요.",
   NETWORK: "인터넷 연결이 불안정해요. 잠시 후 다시 시도해 주세요.",
 };
 
 export function errorCode(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === "string" ? e : (e as { message?: string })?.message ?? "";
+  if (/statement timeout|lock timeout|connection acquisition timeout/i.test(msg)) return "SERVER_TIMEOUT";
   if (/anonymous sign-?ins are disabled|anonymous_provider_disabled/i.test(msg)) return "ANON_DISABLED";
   if (/rate limit/i.test(msg) && !/\bRATE_LIMITED\b/.test(msg)) return "AUTH_RATE_LIMIT";
   // 메시지 안의 대문자 낱말을 모두 살펴 알려진 코드를 찾는다 (앞에 다른 대문자 낱말이 붙어도 놓치지 않게)

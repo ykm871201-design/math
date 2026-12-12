@@ -182,6 +182,7 @@ export interface TeacherPlayer {
 }
 
 export interface TeacherView {
+  sync_delays?: { player_id: string; operation: string; issue: "NETWORK" | "SERVER_TIMEOUT" | "REQUEST_TIMEOUT" | "SLOW"; ms: number; at: string }[];
   server_now: string;
   room: {
     id: string;

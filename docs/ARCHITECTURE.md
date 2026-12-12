@@ -33,6 +33,7 @@
 | `…20261210000100_review_round3.sql` | 리뷰 3차: 카드 외래 키 `ON DELETE CASCADE`(방 삭제·만료 정리 오류), 방 만들기 중 정리 실패가 방 만들기를 막지 않음, `peek_room`·`join_room`·`claim_room`은 거절을 `{ok:false, code}`로 돌려 횟수 제한 기록이 되돌려지지 않게(`_rate_ok`, `claim_room`은 참여 코드별로도 제한), 회차별 기록 보존(`game_rounds.game_mode`·`teams`, `player_round_states.team_id`를 시작 때 저장 — 옛 회차는 `legacy`로 표시, 추측 복원 안 함), 잠금 순서 통일(방 잠금 → 학생 행; 하트비트·`leave_room`·`kick_player`, 회수된 학생은 행동 때 자동 복귀 `_return_player`), 마감 시각 검사(`submit_choice`·`answer_exchange_quiz`·`exchange_cards`는 마감 뒤 상태를 바꾸지 않고 `STALE`/`EXCHANGE_CLOSED`), 재개 때 접속 기록도 정지 시간만큼 이동, 같은 이름 이어받기는 재접속 유예 시간 이후(`TAKEOVER_WAIT`), 회수 때 열린 보급 상자 정리·모둠 승리 확인(`_check_team_wins`), `move_player` 잠금·게임 중 거절, 가상 학생 번호 충돌 방지·모둠 배정, `exchange_cards` 중복 요청 범위 한정 |
 | `…20261211000100_review_round4.sql` | 리뷰 4차(Gemini Neon·GPT Astra 6 교차 리뷰): 모둠 수 상한 12 → 40(25명 이상 2인 모둠), 퇴장·강퇴 때 「친구 찾는 중」 해제와 매칭 요청자도 참여 중인지 확인(`_try_pair`·`_maintain`), 복귀 하트비트는 방 잠금 뒤 학생 자격 재확인·`_return_player`는 참여 중인 학생만, 끝난 라운드에서 퇴장·강퇴해도 손패 회수 안 함, 라운드 종료 때 참여 상태 기록(`player_round_states.final_status`, 결과의 `status`), 재개 때 승리 재판정, 게임 중 바꾼 승리 규칙을 진행 중 라운드 설정에도 반영하고 `_check_victory`도 라운드 설정·라운드 모둠을 봄, `join_room` 거절을 모두 `{ok:false, code}`로(횟수 제한 기록 유지), 보급 상자를 연 채 미션 완료 시 상자 정리, 게임 중 보호 기능을 끄면 보호 해제·해제 요청은 항상 허용 |
 | `…20261212000100_review_round5.sql` | 리뷰 5차(Antigravity·GPT-6-Astra 교차 리뷰): 종료된 라운드의 학생·전자칠판 화면(`get_student_view`·`get_display_view`)도 라운드 스냅샷·`final_status` 사용, `get_results`에 `phase`·`reclaimed` 포함해 `away` 학생 제외 기준을 서버 승리 판정·결과·전자칠판이 일치, 게임 중 `teamWinRule` `'ratio'` 전환 시 `winner_team_id` 정리 및 `endOnFirstWin` 켤 때 기존 1등 즉시 종료(`update_room`·`resume_round`), `delete_room`·`cleanup_expired_rooms`·`pause_round`·`claim_room`·`dev_set_offline` 잠금·만료·알림 보강, `hintsEnabled = false`에서 교사 지급 힌트만 해금(`use_hint`), `dev_bot_step` 행동 전 `_maintain` 및 마감 시각 검사, 진행 중 늦은 참여 모둠 배정 시 우승·완료·빈 모둠 회피(`_pick_team_for_join`), `record_extra` 진행 중 제한, `submit_answer` NULL·오버플로 방어, `announce` 80글자 통일, `get_teacher_view` 최근 기록에 학생 이름(`player_name`) 포함 |
+| `20261212000200_classroom_sync.sql` | 교사 조회에서 방 잠금과 정비 분리, 매칭·선택 신호 중복 제거, 지연 요약 기록과 교사 조회 |
 
 ### 주요 표
 
@@ -69,6 +70,12 @@
 5. 마감 시각(가위바위보, 교환, 게임 끝)이 지나면 클라이언트가 `tick`을 부르고, 서버가 자동 선택·건너뛰기·판 종료를 처리합니다. 다른 처리가 방 잠금을 쥐고 있으면 `tick`은 기다리지 않고 `busy`로 답하고, 클라이언트가 잠시 뒤 다시 부릅니다. 학생들의 하트비트도 잠금이 비어 있을 때 1초에 한 번쯤 정비(시간 초과, 연결 끊김, 대기 학생 짝 찾기)를 하므로 한 기기가 꺼져도 게임이 멈추지 않습니다.
 6. **방 잠금을 짧게**: 같은 방의 상태 변경은 방 잠금으로 하나씩 처리합니다. 하트비트(학생마다 6초에 한 번)는 잠금 없이 접속 시각만 갱신하고, 학생 행동은 매번 전체 정비를 하지 않고 "게임 시간 종료"만 확인하므로 친구 찾기·가위바위보가 줄을 서지 않습니다.
 7. **즉시 반응 화면**: "친구 만나기"를 누르면 바로 찾는 화면으로, 가위바위보는 고른 손을 바로 보여 주고 서버 응답이 오면 서버 상태를 따릅니다(실패하면 되돌림).
+
+### 긴 지연에서 복구하기
+
+- 학생·교사·칠판 조회, 하트비트, tick은 시도당 5초가 지나면 취소합니다. 네트워크 오류나 클라이언트 시간 초과 때 300~700ms 후 한 번 더 시도합니다. DB 시간 초과는 별도로 분류합니다. 행동 요청은 15초 뒤 대기를 끝내며 자동으로 재전송하지 않습니다.
+- 교사 대시보드는 첫 신호부터 600ms 동안 알림을 모읍니다. 정비는 게임 중 별도 5초 주기 tick으로 처리합니다. 학생은 60ms 단위로 신호를 모으고 조회 중 받은 신호는 완료 뒤 한 번 더 반영합니다.
+- 학생 화면은 지연 시각, 요청 종류, 소요 시간, 오류 분류만 다음 하트비트 성공 뒤 보냅니다. 서버는 인증한 학생과 방을 확인하고 학생당 30초에 한 번까지 저장합니다. `sync_delays`에는 RLS를 적용하고 직접 접근을 차단합니다. 교사 조회에 방별 최근 60건만 포함하며 방 삭제 시 함께 삭제합니다.
 
 ## 게임 시작 흐름
 

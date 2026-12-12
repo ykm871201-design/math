@@ -1,6 +1,7 @@
 "use client";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { withDeadline } from "./deadline";
 import { STORAGE_KEYS, storageKeys, storageRemove } from "@/lib/storage";
 
 /**
@@ -28,18 +29,21 @@ let authSub: { unsubscribe: () => void } | null = null;
 
 /** 익명 로그인 세션을 보장한다. 새로고침해도 같은 사용자로 유지된다. */
 export function ensureSession(): Promise<string> {
-  sessionPromise ??= (async () => {
+  sessionPromise ??= withDeadline(15_000, async (signal) => {
     const sb = supabase();
     const { data } = await sb.auth.getSession();
     let session = data.session;
+    if (signal.aborted) throw new Error("REQUEST_TIMEOUT");
     if (!session) {
       const res = await sb.auth.signInAnonymously();
       if (res.error) throw res.error;
       session = res.data.session;
     }
     if (!session) throw new Error("NOT_SIGNED_IN");
+    if (signal.aborted) throw new Error("REQUEST_TIMEOUT");
     // 실시간 채널 인증이 끝난 뒤에 구독이 시작되도록 기다린다
     await sb.realtime.setAuth(session.access_token);
+    if (signal.aborted) throw new Error("REQUEST_TIMEOUT");
     authSub?.unsubscribe();
     authSub = sb.auth.onAuthStateChange((e, s) => {
       if (s?.access_token) void sb.realtime.setAuth(s.access_token);
@@ -47,7 +51,7 @@ export function ensureSession(): Promise<string> {
       if (e === "SIGNED_OUT" || !s) sessionPromise = null;
     }).data.subscription;
     return session.user.id;
-  })().catch((e) => {
+  }).catch((e) => {
     sessionPromise = null;
     throw e;
   });
