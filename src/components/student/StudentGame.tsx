@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Clock, Megaphone, PauseCircle, Wifi, WifiOff } from "lucide-react";
 import { Animal } from "@/components/art/Animal";
@@ -9,6 +9,7 @@ import { Sparkles } from "@/components/game/Battle";
 import { useCountdown, useDeadlineTick, useLiveView } from "@/lib/live";
 import { play, setSoundLocked } from "@/lib/sound";
 import { GameError, rpc } from "@/lib/supabase/rpc";
+import { studentSync } from "@/lib/supabase/studentSync";
 import type { StudentView } from "@/lib/types";
 import { MissionPanel } from "./MissionPanel";
 import { CenterStage } from "./CenterStage";
@@ -19,11 +20,12 @@ import { RoundOver } from "./RoundOver";
 export type Act = <T = unknown>(fn: string, args?: Record<string, unknown>, opts?: { quiet?: boolean }) => Promise<T | null>;
 
 export function StudentGame({ roomId, onLeft }: { roomId: string; onLeft: (why: string) => void }) {
+  const sync = useMemo(() => studentSync(roomId), [roomId]);
   const live = useLiveView<StudentView>({
-    load: () => rpc<StudentView>("get_student_view", { p_room_id: roomId }),
+    load: () => rpc<StudentView>("get_student_view", { p_room_id: roomId }, sync.record),
     topics: (d) => [`room:${roomId}`, ...(d?.me.id ? [`player:${d.me.id}` as const] : [])],
     pollMs: 6000,
-    heartbeat: () => rpc("heartbeat", { p_room_id: roomId }),
+    heartbeat: sync.heartbeat,
   });
   const v = live.data;
 
@@ -42,7 +44,7 @@ export function StudentGame({ roomId, onLeft }: { roomId: string; onLeft: (why: 
   const act: Act = useCallback(
     async (fn, args = {}, opts) => {
       try {
-        const r = await rpc(fn, { p_room_id: roomId, ...args });
+        const r = await rpc(fn, { p_room_id: roomId, ...args }, sync.record);
         return r as never;
       } catch (e) {
         if (!opts?.quiet) {
@@ -54,7 +56,7 @@ export function StudentGame({ roomId, onLeft }: { roomId: string; onLeft: (why: 
         refresh();
       }
     },
-    [roomId, refresh],
+    [roomId, refresh, sync],
   );
 
   useSoundCues(v);
@@ -83,7 +85,12 @@ export function StudentGame({ roomId, onLeft }: { roomId: string; onLeft: (why: 
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <TopBar v={v} serverNow={live.serverNow} realtimeOk={live.realtimeOk} />
+      <TopBar v={v} serverNow={live.serverNow} realtimeOk={live.realtimeOk && !live.delayed} />
+      {live.delayed && (
+        <div role="status" className="bg-gold px-3 py-1 text-center font-display text-wood-dark">
+          응답이 늦어지고 있어요. 자동으로 다시 확인하고 있어요.
+        </div>
+      )}
       {v.room.announcement && (
         <div className="mx-3 mt-2 flex items-center gap-2 rounded-2xl border-[3px] border-gold-dark bg-gold px-4 py-2 font-display text-lg text-wood-dark shadow" role="status">
           <Megaphone className="shrink-0" /> {v.room.announcement}

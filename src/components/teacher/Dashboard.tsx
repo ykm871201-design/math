@@ -28,6 +28,7 @@ export function Dashboard({ roomId }: { roomId: string }) {
     load: () => rpc<TeacherView>("get_teacher_view", { p_room_id: roomId }),
     topics: [`act:${roomId}`],
     pollMs: 5000,
+    batchMs: 600,
   });
   const v = live.data;
   const { refresh } = live;
@@ -57,6 +58,25 @@ export function Dashboard({ roomId }: { roomId: string }) {
 
   useDeadlineTick(roomId, v?.round?.status === "playing" ? v.round.ends_at : null, live.serverNow, refresh);
 
+  // 학생 기기가 모두 잠들어도 조회와 별도로 정비한다.
+  const playing = v?.round?.status === "playing";
+  useEffect(() => {
+    if (!playing) return;
+    let busy = false;
+    const id = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await rpc("tick", { p_room_id: roomId });
+      } catch {
+        // 다음 주기나 학생 하트비트에서 복구한다.
+      } finally {
+        busy = false;
+      }
+    }, 5000);
+    return () => clearInterval(id);
+  }, [playing, roomId]);
+
   if (!v) {
     if (live.error)
       return (
@@ -74,6 +94,7 @@ export function Dashboard({ roomId }: { roomId: string }) {
     );
   }
 
+  const connected = live.realtimeOk && !live.delayed;
   const status = v.room.status;
   const inGame = status === "playing" || status === "paused";
 
@@ -94,8 +115,8 @@ export function Dashboard({ roomId }: { roomId: string }) {
           {v.room.code}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <span title={live.realtimeOk ? "실시간 연결됨" : "연결 확인 중"} className={live.realtimeOk ? "text-leaf" : "text-gold"}>
-            {live.realtimeOk ? <Wifi size={20} /> : <WifiOff size={20} />}
+          <span title={connected ? "실시간 연결됨" : "연결 확인 중"} className={connected ? "text-leaf" : "text-gold"}>
+            {connected ? <Wifi size={20} /> : <WifiOff size={20} />}
           </span>
           <button className="btn btn-blue btn-sm" onClick={() => {
               const w = window.open(`/teacher/room/${roomId}/display`, "potion-display", "popup,width=1280,height=800");
@@ -117,6 +138,8 @@ export function Dashboard({ roomId }: { roomId: string }) {
       </header>
 
       <main className="mx-auto flex max-w-[1500px] flex-col gap-3 p-3">
+        {live.delayed && <p role="status" className="rounded-xl bg-gold p-2">교사 화면 갱신이 늦어지고 있어요. 자동으로 다시 확인합니다.</p>}
+        <SyncDelays v={v} />
         {inGame || status === "finished" ? (
           <GameControls v={v} act={act} serverNow={live.serverNow} />
         ) : (
@@ -138,6 +161,34 @@ export function Dashboard({ roomId }: { roomId: string }) {
       </Modal>
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} v={v} act={act} />}
     </div>
+  );
+}
+
+const ISSUE = { SLOW: "느린 응답", NETWORK: "통신 오류", SERVER_TIMEOUT: "서버 시간 초과", REQUEST_TIMEOUT: "응답 시간 초과" };
+const OPERATION: Record<string, string> = {
+  get_student_view: "화면 조회", heartbeat: "접속 확인", request_match: "친구 찾기", submit_choice: "가위바위보",
+  submit_answer: "정답 제출", exchange_cards: "카드 교환", answer_exchange_quiz: "교환 문제", claim_mission: "미션 완료",
+};
+
+function SyncDelays({ v }: { v: TeacherView }) {
+  const samples = v.sync_delays;
+  if (!samples) return null;
+  const recent = samples.filter((s) => Date.parse(v.server_now) - Date.parse(s.at) <= 60_000);
+  const affected = new Set(recent.map((s) => s.player_id)).size;
+  return (
+    <details className="parchment rounded-xl px-4 py-2 text-sm">
+      <summary className="cursor-pointer font-display text-lg">학생 연결 기록 · 최근 1분 지연 {affected}명</summary>
+      <p>이 방의 최근 지연 최대 60건입니다. 2초 이상 걸린 요청과 통신 오류를 학생별 약 30초에 한 번, 연결이 회복된 뒤 기록합니다.</p>
+      <ul className="mt-2 max-h-48 overflow-y-auto">
+        {samples.map((s) => (
+          <li key={s.player_id + s.at} className="border-t border-wood/20 py-1">
+            {new Date(s.at).toLocaleTimeString("ko-KR")} · {v.players.find((p) => p.id === s.player_id)?.name ?? "퇴장한 학생"}
+            {" · "}{OPERATION[s.operation] ?? s.operation} · {ISSUE[s.issue]} ({(s.ms / 1000).toFixed(1)}초)
+          </li>
+        ))}
+        {!samples.length && <li>아직 기록된 지연이 없습니다.</li>}
+      </ul>
+    </details>
   );
 }
 

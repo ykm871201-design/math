@@ -15,7 +15,9 @@
 
 ## 2단계. 데이터베이스 만들기 (마이그레이션 적용)
 
-`supabase/migrations/` 폴더의 SQL 파일 14개가 표, 보안 규칙(RLS), 게임 함수(RPC)를 모두 만듭니다. 두 방법 중 하나를 고르세요.
+`supabase/migrations/` 폴더의 SQL 파일들이 표, 보안 규칙(RLS), 게임 함수(RPC)를 모두 만듭니다. 두 방법 중 하나를 고르세요.
+
+기존 설치에서 `20261212000100_review_round5.sql`까지 적용했다면 `20261212000200_classroom_sync.sql`만 추가로 적용하고 웹앱을 배포하세요. 수업 중에는 배포를 피하고, 배포 후 교사와 학생 화면을 새로 열어 주세요. 대시보드에 **학생 연결 기록**이 보이면 새 조회 함수와 웹앱이 연결된 것입니다.
 
 ### 방법 A — Supabase CLI (권장)
 
@@ -37,7 +39,7 @@ npx supabase db push
 
 1. 대시보드 왼쪽 **SQL Editor**를 엽니다.
 2. `supabase/migrations/` 파일을 **이름 순서대로** 하나씩 열어 내용을 붙여 넣고 **Run** 합니다.
-   `..._schema.sql` → `..._security.sql` → `..._helpers.sql` → `..._game_core.sql` → `..._student_rpc.sql` → `..._teacher_rpc.sql` → `..._dev_and_grants.sql`
+   `..._schema.sql`부터 `..._dev_and_grants.sql` 이후의 모든 파일까지 적용합니다.
 3. 마지막 파일까지 오류 없이 끝나면 완료입니다.
 
 ## 3단계. 익명 로그인 켜기 (꼭 필요)

@@ -59,6 +59,45 @@ async function solve(s: Actor, roomId: string) {
   return s.rpc<any>("submit_answer", { p_room_id: roomId, p_l: Math.floor(ans / 1000), p_ml: ans % 1000 });
 }
 
+describe("교실 동기화", () => {
+  it("교사 조회는 정비하지 않으며 지연 기록은 교사에게만 표시된다", async () => {
+    const { teacher, room, students: [a] } = await setupRoom("team", 2);
+    const rid = room.room_id;
+    await startRound(teacher, rid);
+    const args = { p_room_id: rid, p_operation: "heartbeat", p_issue: "REQUEST_TIMEOUT", p_ms: 5000, p_age_ms: 1000 };
+    expect(await a.rpc("report_sync_delay", { ...args, p_operation: "other" })).toBe(false);
+    expect(await a.rpc("report_sync_delay", args)).toBe(true);
+    expect(await a.rpc("report_sync_delay", args)).toBe(false);
+    await q("update rooms set last_maintained_at = null where id = $1", [rid]);
+    const tv = await teacher.rpc<any>("get_teacher_view", { p_room_id: rid });
+    expect(tv.sync_delays).toMatchObject([{ player_id: a.pid, operation: "heartbeat", ms: 5000 }]);
+    expect((await q("select last_maintained_at from rooms where id = $1", [rid]))[0].last_maintained_at).toBeNull();
+    expect(await a.rpc("get_student_view", { p_room_id: rid })).not.toHaveProperty("sync_delays");
+    expect(await a.rpcErr("get_teacher_view", { p_room_id: rid })).toContain("NOT_TEACHER");
+    await teacher.rpc("delete_room", { p_room_id: rid });
+    expect(await q("select 1 from sync_delays where room_id = $1", [rid])).toHaveLength(0);
+  });
+
+  it("매칭과 양측 선택마다 각 학생의 버전이 한 번만 올라간다", async () => {
+    const { teacher, room, students: [a, b] } = await setupRoom("team", 2);
+    const rid = room.room_id;
+    await startRound(teacher, rid);
+    await solve(a, rid);
+    await solve(b, rid);
+    await a.rpc("request_match", { p_room_id: rid });
+    const versions = () => Promise.all([a, b].map(async (s) =>
+      (await s.rpc<any>("heartbeat", { p_room_id: rid })).player_version as number));
+    const before = await versions();
+    const match = await b.rpc<any>("request_match", { p_room_id: rid });
+    expect(await versions()).toEqual(before.map((x) => x + 1));
+    const args = { p_room_id: rid, p_match_id: match.match_id, p_rps_round: 1, p_choice: "rock" };
+    await a.rpc("submit_choice", args);
+    expect(await versions()).toEqual(before.map((x) => x + 2));
+    await b.rpc("submit_choice", args);
+    expect(await versions()).toEqual(before.map((x) => x + 3));
+  });
+});
+
 describe("게임방과 참여", () => {
   it("방을 만들고 학생이 참여·재접속한다", async () => {
     const { teacher, room, students } = await setupRoom("individual", 2);
