@@ -611,3 +611,56 @@ begin
       where s.round_id = g.id), '[]'::jsonb)
   );
 end $$;
+
+-- 이 파일에서 추가한 정확한 함수 시그니처만 대상으로 한다.
+revoke execute on function
+  public.create_room(text, text, jsonb, boolean),
+  public.claim_room(text, text),
+  public.list_my_rooms(),
+  public.update_room(uuid, text, text, jsonb),
+  public.set_teams(uuid, jsonb),
+  public.move_player(uuid, uuid, uuid),
+  public.start_round(uuid, jsonb),
+  public.pause_round(uuid),
+  public.resume_round(uuid),
+  public.end_round(uuid),
+  public.add_time(uuid, int),
+  public.reset_to_lobby(uuid),
+  public.kick_player(uuid, uuid),
+  public.cancel_player_match(uuid, uuid),
+  public.grant_hint(uuid, uuid),
+  public.grant_supply(uuid, uuid),
+  public.announce(uuid, text, uuid),
+  public.clear_announcement(uuid, uuid),
+  public.dismiss_message(uuid),
+  public.delete_room(uuid),
+  public.cleanup_expired_rooms(),
+  public.get_teacher_view(uuid),
+  public.get_display_view(uuid),
+  public.get_results(uuid, uuid)
+from public, anon, authenticated;
+grant execute on function
+  public.create_room(text, text, jsonb, boolean),
+  public.claim_room(text, text),
+  public.list_my_rooms(),
+  public.update_room(uuid, text, text, jsonb),
+  public.set_teams(uuid, jsonb),
+  public.move_player(uuid, uuid, uuid),
+  public.start_round(uuid, jsonb),
+  public.pause_round(uuid),
+  public.resume_round(uuid),
+  public.end_round(uuid),
+  public.add_time(uuid, int),
+  public.reset_to_lobby(uuid),
+  public.kick_player(uuid, uuid),
+  public.cancel_player_match(uuid, uuid),
+  public.grant_hint(uuid, uuid),
+  public.grant_supply(uuid, uuid),
+  public.announce(uuid, text, uuid),
+  public.clear_announcement(uuid, uuid),
+  public.dismiss_message(uuid),
+  public.delete_room(uuid),
+  public.get_teacher_view(uuid),
+  public.get_display_view(uuid),
+  public.get_results(uuid, uuid)
+to authenticated;

@@ -39,28 +39,28 @@ alter table public.matches add column exchange_unlocked boolean not null default
 -- 단위 도우미
 -- ---------------------------------------------------------------------------
 create or replace function public._unit_of(p_format text) returns text
-language sql immutable as $$
+language sql immutable set search_path = public, extensions as $$
   select case when p_format in ('kgg', 'g') then 'weight' else 'volume' end;
 $$;
 
 create or replace function public._big_format(p_unit text) returns text
-language sql immutable as $$
+language sql immutable set search_path = public, extensions as $$
   select case when p_unit = 'weight' then 'kgg' else 'lml' end;
 $$;
 
 create or replace function public._small_format(p_unit text) returns text
-language sql immutable as $$
+language sql immutable set search_path = public, extensions as $$
   select case when p_unit = 'weight' then 'g' else 'ml' end;
 $$;
 
 create or replace function public._rand_format(p_unit text) returns text
-language sql volatile as $$
+language sql volatile set search_path = public, extensions as $$
   select case when random() < 0.5 then public._big_format(p_unit) else public._small_format(p_unit) end;
 $$;
 
 -- 설정 measure(volume / weight / mixed)에 따라 학생 한 명의 단위를 고른다
 create or replace function public._pick_unit(p_measure text) returns text
-language sql volatile as $$
+language sql volatile set search_path = public, extensions as $$
   select case
     when p_measure = 'weight' then 'weight'
     when p_measure = 'mixed' then (case when random() < 0.5 then 'volume' else 'weight' end)
@@ -69,7 +69,7 @@ language sql volatile as $$
 $$;
 
 create or replace function public._fmt(p_ml int, p_format text) returns text
-language sql immutable as $$
+language sql immutable set search_path = public, extensions as $$
   select case
     when p_format in ('ml', 'g') or p_ml < 1000
       then p_ml || case when p_format in ('kgg', 'g') then ' g' else ' mL' end
@@ -82,7 +82,7 @@ $$;
 
 -- 라운드의 손패 수 (이 기능 전에 시작한 라운드는 2장)
 create or replace function public._hand_size(p_round_id uuid) returns int
-language sql stable as $$
+language sql stable set search_path = public, extensions as $$
   select coalesce((select (settings->>'handSize')::int from public.game_rounds where id = p_round_id), 2);
 $$;
 
@@ -112,7 +112,7 @@ end $$;
 
 -- 교환 문제: 이긴 학생의 단위(들이/무게)로 단위 바꾸기 문제를 만든다. 답(value)은 학생 화면에 보내지 않는다.
 create or replace function public._exchange_quiz(p_unit text, p_step int) returns jsonb
-language plpgsql volatile as $$
+language plpgsql volatile set search_path = public, extensions as $$
 declare
   v_kind text;
   v_value int;
@@ -131,7 +131,7 @@ end $$;
 -- 대결이 '교환' 단계로 넘어갈 때(가위바위보에서 학생이 이김) 교환 문제를 붙인다.
 -- 문제 푸는 시간 = 교환 시간 + 20초, 맞히면 카드 고르는 시간(교환 시간)이 새로 주어진다.
 create or replace function public._matches_exchange_quiz() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_settings jsonb;
   v_unit text;
@@ -159,7 +159,7 @@ create trigger matches_exchange_quiz
 
 
 create or replace function public._settings_defaults() returns jsonb
-language sql immutable as $$
+language sql immutable set search_path = public, extensions as $$
   select jsonb_build_object(
     'maxPlayers', 30, 'teamSize', 4, 'timeLimitSec', 600, 'handSize', 5, 'measure', 'mixed', 'exchangeQuiz', true, 'difficulty', 'mixed', 'step', 100,
     'answerFormat', 'lml', 'rpsSeconds', 10, 'exchangeSeconds', 15, 'hintsEnabled', true,
@@ -170,7 +170,7 @@ language sql immutable as $$
 $$;
 
 create or replace function public._sanitize_settings(p_in jsonb) returns jsonb
-language plpgsql immutable as $$
+language plpgsql immutable set search_path = public, extensions as $$
 declare
   d jsonb := public._settings_defaults();
   s jsonb := d || coalesce(p_in, '{}'::jsonb);
@@ -212,7 +212,7 @@ drop function public._gen_question(text, int, int[]);
 
 create or replace function public._gen_question(p_difficulty text, p_step int, p_avoid int[] default '{}', p_unit text default 'volume')
 returns table (kind text, a int, b int, a_format text, b_format text, level text, answer int)
-language plpgsql volatile as $$
+language plpgsql volatile set search_path = public, extensions as $$
 declare
   lv text; k text; la int; lb int; ma int; mb int; i int;
 begin
@@ -255,7 +255,7 @@ end $$;
 
 -- 다시 돌아온 학생에게 보급 상자에서 카드 지급: 목표 카드 1장 + 다른 카드 (손패 수 - 1)장 (처음부터 완성되지 않도록)
 create or replace function public._restore_cards(p_round_id uuid, p_player_id uuid, p_target int, p_step int) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_unit text;
   v_size int := public._hand_size(p_round_id);
@@ -289,7 +289,7 @@ end $$;
 
 
 create or replace function public._try_pair(p_round_id uuid, p_player_id uuid) returns uuid
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_round public.game_rounds;
   v_room public.rooms;
@@ -334,7 +334,7 @@ begin
 end $$;
 
 create or replace function public._computer_match(p_round_id uuid, p_player_id uuid) returns uuid
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_round public.game_rounds;
   v_room public.rooms;
@@ -383,7 +383,7 @@ begin
 end $$;
 
 create or replace function public._resolve_rps(p_match_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   m public.matches;
   v_room public.rooms;
@@ -475,7 +475,7 @@ end $$;
 
 -- 늦게 들어온 학생: 문제와 카드 준비
 create or replace function public._late_join(p_round_id uuid, p_player_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_room public.rooms;
   q record;
@@ -1384,24 +1384,19 @@ begin
   return jsonb_build_object('correct', true);
 end $$;
 
-
--- ---------------------------------------------------------------------------
--- 실행 권한·search_path 다시 정리 (새 함수 포함)
--- ---------------------------------------------------------------------------
-do $$
-declare f record;
-begin
-  for f in
-    select p.oid::regprocedure as sig, p.proname, p.proconfig
-      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname = 'public' and p.prokind = 'f'
-  loop
-    execute format('revoke execute on function %s from public, anon, authenticated', f.sig);
-    if f.proname not like '\_%' and f.proname not in ('cleanup_expired_rooms') then
-      execute format('grant execute on function %s to authenticated', f.sig);
-    end if;
-    if not exists (select 1 from unnest(coalesce(f.proconfig, '{}'::text[])) c where c like 'search_path=%') then
-      execute format('alter function %s set search_path = public, extensions', f.sig);
-    end if;
-  end loop;
-end $$;
+-- 이 파일에서 추가한 정확한 함수 시그니처만 대상으로 한다.
+revoke execute on function
+  public._unit_of(text),
+  public._big_format(text),
+  public._small_format(text),
+  public._rand_format(text),
+  public._pick_unit(text),
+  public._hand_size(uuid),
+  public._exchange_quiz(text, int),
+  public._matches_exchange_quiz(),
+  public._gen_question(text, int, int[], text),
+  public.answer_exchange_quiz(uuid, uuid, int)
+from public, anon, authenticated;
+grant execute on function
+  public.answer_exchange_quiz(uuid, uuid, int)
+to authenticated;

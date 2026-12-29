@@ -21,12 +21,38 @@ alter table public.room_signals enable row level security;
 alter table public.room_activity enable row level security;
 alter table public.player_signals enable row level security;
 
--- 기본으로 부여되는 테이블 권한을 회수 (심층 방어)
-revoke all on all tables in schema public from anon, authenticated;
-revoke all on all sequences in schema public from anon, authenticated;
-alter default privileges in schema public revoke all on tables from anon, authenticated;
-alter default privileges in schema public revoke all on sequences from anon, authenticated;
-alter default privileges in schema public revoke execute on functions from public, anon, authenticated;
+-- 이 게임의 테이블과 소유 시퀀스만 제한한다. 프로젝트 기본 권한은 변경하지 않는다.
+revoke all on table
+  public.rooms,
+  public.teams,
+  public.players,
+  public.game_rounds,
+  public.player_round_states,
+  public.questions,
+  public.question_attempts,
+  public.cards,
+  public.matches,
+  public.match_choices,
+  public.exchanges,
+  public.supply_offers,
+  public.game_events,
+  public.rate_limits,
+  public.room_signals,
+  public.room_activity,
+  public.player_signals
+from public, anon, authenticated;
+do $$
+declare seq regclass;
+begin
+  for seq in
+    select pg_get_serial_sequence(t, c)::regclass
+    from (values ('public.players', 'join_seq'), ('public.game_events', 'id')) as owned(t,c)
+  loop
+    if seq is not null then
+      execute format('revoke all on sequence %s from public, anon, authenticated', seq);
+    end if;
+  end loop;
+end $$;
 
 -- 신호 테이블은 읽기만 허용 (Realtime postgres_changes 에 필요)
 grant select on public.room_signals, public.room_activity, public.player_signals to authenticated;

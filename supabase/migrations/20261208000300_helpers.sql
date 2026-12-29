@@ -4,13 +4,13 @@
 
 -- 오류: 클라이언트는 message 코드를 쉬운 한국어로 바꾸어 보여 준다.
 create or replace function public._err(p_code text) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 begin
   raise exception '%', p_code using errcode = 'P0001';
 end $$;
 
 create or replace function public._uid() returns uuid
-language plpgsql stable as $$
+language plpgsql stable set search_path = public, extensions as $$
 declare v uuid := auth.uid();
 begin
   if v is null then perform public._err('NOT_SIGNED_IN'); end if;
@@ -19,7 +19,7 @@ end $$;
 
 -- 요청 빈도 제한 (고정 창). 초과하면 RATE_LIMITED 오류.
 create or replace function public._rate_limit(p_key text, p_max int, p_window interval) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare v_hits int;
 begin
   insert into public.rate_limits as r (key, window_start, hits) values (p_key, now(), 1)
@@ -31,12 +31,12 @@ begin
 end $$;
 
 create or replace function public._rand_int(p_lo int, p_hi int) returns int
-language sql volatile as $$
+language sql volatile set search_path = public, extensions as $$
   select p_lo + floor(random() * (p_hi - p_lo + 1))::int;
 $$;
 
 create or replace function public._fmt(p_ml int, p_format text) returns text
-language sql immutable as $$
+language sql immutable set search_path = public, extensions as $$
   select case
     when p_format = 'ml' then p_ml || ' mL'
     when p_ml < 1000 then p_ml || ' mL'
@@ -46,7 +46,7 @@ language sql immutable as $$
 $$;
 
 create or replace function public._settings_defaults() returns jsonb
-language sql immutable as $$
+language sql immutable set search_path = public, extensions as $$
   select jsonb_build_object(
     'maxPlayers', 30, 'teamSize', 4, 'timeLimitSec', 600, 'difficulty', 'mixed', 'step', 100,
     'answerFormat', 'lml', 'rpsSeconds', 10, 'exchangeSeconds', 15, 'hintsEnabled', true,
@@ -57,7 +57,7 @@ language sql immutable as $$
 $$;
 
 create or replace function public._clamp_int(p_v jsonb, p_default int, p_min int, p_max int) returns int
-language plpgsql immutable as $$
+language plpgsql immutable set search_path = public, extensions as $$
 declare v int;
 begin
   begin
@@ -71,7 +71,7 @@ end $$;
 
 -- 설정 검증·보정 (TS clampSettings 와 같은 규칙)
 create or replace function public._sanitize_settings(p_in jsonb) returns jsonb
-language plpgsql immutable as $$
+language plpgsql immutable set search_path = public, extensions as $$
 declare
   d jsonb := public._settings_defaults();
   s jsonb := d || coalesce(p_in, '{}'::jsonb);
@@ -106,7 +106,7 @@ end $$;
 -- 신호 (Realtime)
 -- ---------------------------------------------------------------------------
 create or replace function public._bump_players(p_room_id uuid, p_players uuid[]) returns void
-language sql as $$
+language sql set search_path = public, extensions as $$
   insert into public.player_signals (player_id, room_id, version, updated_at)
   select x, p_room_id, 1, now() from unnest(p_players) as x where x is not null
   on conflict (player_id) do update set version = public.player_signals.version + 1, updated_at = now();
@@ -115,25 +115,25 @@ $$;
 
 -- 학생 화면 전체에 영향을 주는 변화 (상태, 일시정지, 공지, 진행률, 모둠)
 create or replace function public._bump_room(p_room_id uuid) returns void
-language sql as $$
+language sql set search_path = public, extensions as $$
   update public.room_signals set version = version + 1, updated_at = now() where room_id = p_room_id;
   update public.room_activity set version = version + 1, updated_at = now() where room_id = p_room_id;
 $$;
 
 create or replace function public._bump_activity(p_room_id uuid) returns void
-language sql as $$
+language sql set search_path = public, extensions as $$
   update public.room_activity set version = version + 1, updated_at = now() where room_id = p_room_id;
 $$;
 
 create or replace function public._log(p_room_id uuid, p_round_id uuid, p_player_id uuid, p_type text, p_data jsonb default '{}') returns void
-language sql as $$
+language sql set search_path = public, extensions as $$
   insert into public.game_events (room_id, round_id, player_id, event_type, event_data)
   values (p_room_id, p_round_id, p_player_id, p_type, coalesce(p_data, '{}'::jsonb));
 $$;
 
 -- 방 단위 직렬화: 같은 방의 상태 변경 RPC는 하나씩 처리된다 (카드 복제·중복 매칭 방지)
 create or replace function public._lock_room(p_room_id uuid) returns void
-language sql as $$
+language sql set search_path = public, extensions as $$
   select pg_advisory_xact_lock(hashtextextended(p_room_id::text, 7));
 $$;
 
@@ -141,7 +141,7 @@ $$;
 -- 방/학생 조회
 -- ---------------------------------------------------------------------------
 create or replace function public._teacher_room(p_room_id uuid) returns public.rooms
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare r public.rooms;
 begin
   select * into r from public.rooms where id = p_room_id;
@@ -151,7 +151,7 @@ begin
 end $$;
 
 create or replace function public._my_player(p_room_id uuid) returns public.players
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare p public.players;
 begin
   select * into p from public.players
@@ -166,7 +166,7 @@ begin
 end $$;
 
 create or replace function public._is_online(p public.players) returns boolean
-language sql stable as $$
+language sql stable set search_path = public, extensions as $$
   select case when p.is_bot then not p.dev_offline else p.last_seen_at > now() - interval '20 seconds' end;
 $$;
 
@@ -174,13 +174,13 @@ $$;
 -- 문제 생성 (늦게 들어온 학생용; 수업 시작 시에는 교사 화면의 TS 엔진이 만든 덱을 서버가 검증)
 -- ---------------------------------------------------------------------------
 create or replace function public._ml_part(p_step int, p_min int, p_max int) returns int
-language sql volatile as $$
+language sql volatile set search_path = public, extensions as $$
   select public._rand_int(ceil(p_min::numeric / p_step)::int, floor(p_max::numeric / p_step)::int) * p_step;
 $$;
 
 create or replace function public._gen_question(p_difficulty text, p_step int, p_avoid int[] default '{}')
 returns table (kind text, a int, b int, a_format text, b_format text, level text, answer int)
-language plpgsql volatile as $$
+language plpgsql volatile set search_path = public, extensions as $$
 declare
   lv text; k text; la int; lb int; ma int; mb int; i int;
 begin
@@ -223,7 +223,7 @@ end $$;
 
 -- 헷갈리기 쉬운 들이 (TS nearMissValues 와 같은 후보)
 create or replace function public._near_miss(p_target int, p_step int) returns int[]
-language sql immutable as $$
+language sql immutable set search_path = public, extensions as $$
   select coalesce(array_agg(v order by v), '{}') from (
     select distinct v from unnest(array[
       case when p_target % 1000 >= 100 and p_target % 100 = 0 then (p_target / 1000) * 1000 + (p_target % 1000) / 10 end,
@@ -235,7 +235,7 @@ language sql immutable as $$
 $$;
 
 create or replace function public._new_card(p_round_id uuid, p_value int, p_format text, p_location text, p_owner uuid default null, p_minted boolean default false)
-returns uuid language plpgsql as $$
+returns uuid language plpgsql set search_path = public, extensions as $$
 declare v_id uuid;
 begin
   insert into public.cards (round_id, owner_player_id, value_ml, display_format, display_text, location, minted)
@@ -249,7 +249,7 @@ end $$;
 -- ---------------------------------------------------------------------------
 -- 대결을 끝내고(결과 기록) 참가자를 대기 상태로 돌려놓는다. 컴퓨터 카드는 보급 상자로 돌아간다.
 create or replace function public._close_match(p_match public.matches, p_status text, p_result text) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare v_room uuid;
 begin
   update public.matches set status = p_status, result = p_result, finished_at = now()
@@ -267,7 +267,7 @@ end $$;
 
 -- 학생 카드 회수 → 보급 상자 (퇴장, 장시간 연결 끊김)
 create or replace function public._reclaim_cards(p_round_id uuid, p_player_id uuid) returns int
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare v_n int;
 begin
   update public.cards set location = 'supply', owner_player_id = null, is_protected = false
@@ -278,7 +278,7 @@ end $$;
 
 -- 다시 돌아온 학생에게 보급 상자에서 카드 2장 지급 (처음부터 완성되지 않도록)
 create or replace function public._restore_cards(p_round_id uuid, p_player_id uuid, p_target int, p_step int) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_ids uuid[];
   v_match uuid;
@@ -308,7 +308,7 @@ end $$;
 -- 라운드 종료
 -- ---------------------------------------------------------------------------
 create or replace function public._finish_round(p_round_id uuid, p_reason text) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_round public.game_rounds;
   m public.matches;
@@ -334,7 +334,7 @@ end $$;
 
 -- 미션 완료 후 승리 조건 확인
 create or replace function public._check_victory(p_round_id uuid, p_player_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_round public.game_rounds;
   v_room public.rooms;
@@ -377,3 +377,32 @@ begin
     perform public._finish_round(p_round_id, 'all_done');
   end if;
 end $$;
+
+-- 이 파일에서 추가한 정확한 함수 시그니처만 대상으로 한다.
+revoke execute on function
+  public._err(text),
+  public._uid(),
+  public._rate_limit(text, int, interval),
+  public._rand_int(int, int),
+  public._fmt(int, text),
+  public._settings_defaults(),
+  public._clamp_int(jsonb, int, int, int),
+  public._sanitize_settings(jsonb),
+  public._bump_players(uuid, uuid[]),
+  public._bump_room(uuid),
+  public._bump_activity(uuid),
+  public._log(uuid, uuid, uuid, text, jsonb),
+  public._lock_room(uuid),
+  public._teacher_room(uuid),
+  public._my_player(uuid),
+  public._is_online(public.players),
+  public._ml_part(int, int, int),
+  public._gen_question(text, int, int[]),
+  public._near_miss(int, int),
+  public._new_card(uuid, int, text, text, uuid, boolean),
+  public._close_match(public.matches, text, text),
+  public._reclaim_cards(uuid, uuid),
+  public._restore_cards(uuid, uuid, int, int),
+  public._finish_round(uuid, text),
+  public._check_victory(uuid, uuid)
+from public, anon, authenticated;

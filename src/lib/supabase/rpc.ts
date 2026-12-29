@@ -26,7 +26,9 @@ export async function rpc<T = unknown>(fn: string, args: Record<string, unknown>
         await ensureSession();
         // 로그인 도중 제한 시간이 지난 쓰기가 나중에 전송되지 않게 한다.
         if (signal.aborted) throw new GameError("REQUEST_TIMEOUT");
-        const { data, error } = await supabase().rpc(fn, args).abortSignal(signal);
+        const sb = supabase();
+        const api = process.env.NEXT_PUBLIC_MATH_SCHEMA === "math_game" ? sb.schema("math_game") : sb;
+        const { data, error } = await api.rpc(fn, args).abortSignal(signal);
         if (error) {
           if (["57014", "55P03", "PGRST003"].includes(error.code)) throw new GameError("SERVER_TIMEOUT");
           throw new GameError(error.message);
