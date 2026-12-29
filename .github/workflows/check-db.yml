@@ -10,8 +10,16 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: bash tests/isolation/run.sh
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: ./node_modules/.bin/next typegen
-      - run: npm run typecheck
-      - run: npm test
+      - uses: actions/checkout@v6
+        with:
+          repository: ykm871201-design/grimpan
+          ref: cade941e1700654c69145a3677564d27b0ad04d7
+          path: drawing
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ykm871201-design/DotClass
+          ref: cac981e17641545083cb34e9b92bbf4ee09f8ffe
+          path: catalog
+          persist-credentials: false
+      - run: bash tests/isolation/together.sh
