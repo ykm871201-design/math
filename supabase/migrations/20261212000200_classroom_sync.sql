@@ -1,6 +1,6 @@
 -- 실시간 동기화 지연 진단. 기존 게임 상태, 신호 버전, 카드 거래는 건드리지 않는다.
 -- 기록은 방이 삭제될 때 함께 삭제한다. 입력값, 응답 본문, 이름, 인증 정보는 저장하지 않는다.
-create table if not exists public.sync_delays (
+create table public.sync_delays (
   room_id uuid not null references public.rooms(id) on delete cascade,
   player_id uuid not null references public.players(id) on delete cascade,
   operation text not null,

@@ -21,7 +21,7 @@ end $$;
 
 -- 늦게 들어온 학생: 문제와 카드 준비
 create or replace function public._late_join(p_round_id uuid, p_player_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_room public.rooms;
   q record;
@@ -365,7 +365,7 @@ end $$;
 
 -- 게임 진행 중인 학생과 라운드를 잠그고 가져온다
 create or replace function public._playing(p_room_id uuid, out p public.players, out g public.game_rounds, out st public.player_round_states, out r public.rooms)
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 begin
   p := public._my_player(p_room_id);
   perform public._lock_room(p_room_id);
@@ -807,7 +807,7 @@ end $$;
 
 -- 누군가 빠져서 남은 학생이 모두 완료 상태가 된 경우 라운드 종료
 create or replace function public._check_victory_all(p_round_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare v_left int; v_status text;
 begin
   select status into v_status from public.game_rounds where id = p_round_id;
@@ -820,3 +820,54 @@ begin
     perform public._finish_round(p_round_id, 'all_done');
   end if;
 end $$;
+
+-- 이 파일에서 추가한 정확한 함수 시그니처만 대상으로 한다.
+revoke execute on function
+  public.peek_room(text),
+  public._late_join(uuid, uuid),
+  public.join_room(text, text, int, text),
+  public.get_student_view(uuid),
+  public.heartbeat(uuid),
+  public.tick(uuid),
+  public._playing(uuid),
+  public.submit_answer(uuid, int, int, int),
+  public.use_hint(uuid),
+  public.request_match(uuid),
+  public.cancel_search(uuid),
+  public.submit_choice(uuid, uuid, int, text),
+  public.exchange_cards(uuid, uuid, uuid, uuid, uuid),
+  public.skip_exchange(uuid, uuid),
+  public.set_protect(uuid, uuid, boolean),
+  public.claim_mission(uuid),
+  public.open_supply(uuid),
+  public.answer_supply(uuid, uuid, int),
+  public.pick_supply(uuid, uuid, uuid, uuid),
+  public.close_supply(uuid, uuid),
+  public.send_cheer(uuid, text),
+  public.record_extra(uuid, boolean),
+  public.leave_room(uuid),
+  public._check_victory_all(uuid)
+from public, anon, authenticated;
+grant execute on function
+  public.peek_room(text),
+  public.join_room(text, text, int, text),
+  public.get_student_view(uuid),
+  public.heartbeat(uuid),
+  public.tick(uuid),
+  public.submit_answer(uuid, int, int, int),
+  public.use_hint(uuid),
+  public.request_match(uuid),
+  public.cancel_search(uuid),
+  public.submit_choice(uuid, uuid, int, text),
+  public.exchange_cards(uuid, uuid, uuid, uuid, uuid),
+  public.skip_exchange(uuid, uuid),
+  public.set_protect(uuid, uuid, boolean),
+  public.claim_mission(uuid),
+  public.open_supply(uuid),
+  public.answer_supply(uuid, uuid, int),
+  public.pick_supply(uuid, uuid, uuid, uuid),
+  public.close_supply(uuid, uuid),
+  public.send_cheer(uuid, text),
+  public.record_extra(uuid, boolean),
+  public.leave_room(uuid)
+to authenticated;

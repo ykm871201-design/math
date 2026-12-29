@@ -201,7 +201,8 @@ export function useLiveView<T extends { server_now?: string }>(opts: Options<T>)
       const sb = supabase();
       const ok = new Set<string>();
       chans = topics.map((topic) => {
-        const ch = sb.channel(topic, { config: { private: true } });
+        const channelName = process.env.NEXT_PUBLIC_MATH_SCHEMA === "math_game" ? "math_game:" + topic : topic;
+        const ch = sb.channel(channelName, { config: { private: true } });
         ch.on("broadcast", { event: "sig" }, (msg) => {
           if (cancelled || my !== gen) return;
           const ver = Number((msg.payload as { v?: number } | undefined)?.v ?? 0);
