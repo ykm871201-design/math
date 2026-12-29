@@ -1,3 +1,127 @@
+-- 새 설치 전 충돌 검사. 기존 앱의 함수나 테이블을 덮어쓰지 않는다.
+-- 기존 설치에는 최초 마이그레이션을 재실행하지 않는다.
+do $$
+declare conflict_name text;
+begin
+  select relname into conflict_name from pg_catalog.pg_class
+  where relnamespace = 'public'::regnamespace and relname in (
+    'rooms', 'teams', 'players', 'game_rounds', 'player_round_states', 'questions', 'question_attempts', 'cards', 'matches', 'match_choices', 'exchanges', 'supply_offers', 'game_events', 'rate_limits', 'room_signals', 'room_activity', 'player_signals', 'sync_delays'
+  ) limit 1;
+  if found then raise exception 'Installation stopped. Existing relation: %', conflict_name; end if;
+  select proname into conflict_name from pg_catalog.pg_proc
+  where pronamespace = 'public'::regnamespace and proname in (
+    '_check_hand_size',
+    'is_room_teacher',
+    'is_room_member',
+    'is_my_player',
+    '_err',
+    '_uid',
+    '_rate_limit',
+    '_rand_int',
+    '_fmt',
+    '_settings_defaults',
+    '_clamp_int',
+    '_sanitize_settings',
+    '_bump_players',
+    '_bump_room',
+    '_bump_activity',
+    '_log',
+    '_lock_room',
+    '_teacher_room',
+    '_my_player',
+    '_is_online',
+    '_ml_part',
+    '_gen_question',
+    '_near_miss',
+    '_new_card',
+    '_close_match',
+    '_reclaim_cards',
+    '_restore_cards',
+    '_finish_round',
+    '_check_victory',
+    '_try_pair',
+    '_computer_match',
+    '_resolve_rps',
+    '_maintain',
+    '_supply_status',
+    'peek_room',
+    '_late_join',
+    'join_room',
+    'get_student_view',
+    'heartbeat',
+    'tick',
+    '_playing',
+    'submit_answer',
+    'use_hint',
+    'request_match',
+    'cancel_search',
+    'submit_choice',
+    'exchange_cards',
+    'skip_exchange',
+    'set_protect',
+    'claim_mission',
+    'open_supply',
+    'answer_supply',
+    'pick_supply',
+    'close_supply',
+    'send_cheer',
+    'record_extra',
+    'leave_room',
+    '_check_victory_all',
+    'create_room',
+    'claim_room',
+    'list_my_rooms',
+    'update_room',
+    'set_teams',
+    'move_player',
+    'start_round',
+    'pause_round',
+    'resume_round',
+    'end_round',
+    'add_time',
+    'reset_to_lobby',
+    'kick_player',
+    'cancel_player_match',
+    'grant_hint',
+    'grant_supply',
+    'announce',
+    'clear_announcement',
+    'dismiss_message',
+    'delete_room',
+    'cleanup_expired_rooms',
+    'get_teacher_view',
+    'get_display_view',
+    'get_results',
+    '_dev_room',
+    'dev_add_bots',
+    'dev_remove_bots',
+    'dev_set_offline',
+    'dev_bot_step',
+    'check_card_integrity',
+    '_unit_of',
+    '_big_format',
+    '_small_format',
+    '_rand_format',
+    '_pick_unit',
+    '_hand_size',
+    '_exchange_quiz',
+    '_matches_exchange_quiz',
+    'answer_exchange_quiz',
+    '_room_player',
+    '_signal',
+    'can_listen',
+    '_try_maintain',
+    '_rate_ok',
+    '_snapshot_round',
+    '_snapshot_player_round',
+    '_return_player',
+    '_check_team_wins',
+    '_pick_team_for_join',
+    'report_sync_delay'
+  ) limit 1;
+  if found then raise exception 'Installation stopped. Existing routine: %', conflict_name; end if;
+end $$;
+
 -- =============================================================================
 -- 눈보라 산장의 물약 대작전 : 스키마
 --  * 모든 들이는 정수 mL(integer)로 저장한다.
@@ -306,3 +430,8 @@ create table public.player_signals (
   version bigint not null default 0,
   updated_at timestamptz not null default now()
 );
+
+-- 이 파일에서 추가한 정확한 함수 시그니처만 대상으로 한다.
+revoke execute on function
+  public._check_hand_size()
+from public, anon, authenticated;

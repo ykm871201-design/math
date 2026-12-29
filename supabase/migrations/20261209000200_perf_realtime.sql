@@ -73,7 +73,6 @@ revoke execute on function public._signal(text, jsonb) from public, anon, authen
 do $$
 begin
   if to_regclass('realtime.messages') is not null then
-    execute 'drop policy if exists potion_listen on realtime.messages';
     execute $p$create policy potion_listen on realtime.messages for select to authenticated
       using (realtime.messages.extension = 'broadcast' and public.can_listen(realtime.topic()))$p$;
   end if;
