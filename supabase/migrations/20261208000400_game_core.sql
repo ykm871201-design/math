@@ -5,7 +5,7 @@
 -- 대결 상대 찾기. 성공하면 match id, 아니면 null.
 -- 점수: 다른 모둠 +100, 서로 필요한 카드 보유 +40, 오래 기다림 +초, 최근 상대 -60
 create or replace function public._try_pair(p_round_id uuid, p_player_id uuid) returns uuid
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_round public.game_rounds;
   v_room public.rooms;
@@ -51,7 +51,7 @@ end $$;
 
 -- 컴퓨터 캐릭터와 대결 (상대가 없거나 홀수 인원일 때, 교사가 허용한 경우)
 create or replace function public._computer_match(p_round_id uuid, p_player_id uuid) returns uuid
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_round public.game_rounds;
   v_room public.rooms;
@@ -100,7 +100,7 @@ end $$;
 
 -- 가위바위보 판정 (서버가 결정). 두 선택이 모두 있어야 공개한다.
 create or replace function public._resolve_rps(p_match_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   m public.matches;
   v_room public.rooms;
@@ -195,7 +195,7 @@ end $$;
 -- 학생의 하트비트/교사 화면/카운트다운 종료 시점에 호출된다 (방 잠금 상태에서 실행).
 -- ---------------------------------------------------------------------------
 create or replace function public._maintain(p_room_id uuid, p_force boolean default false) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_room public.rooms;
   v_round public.game_rounds;
@@ -306,7 +306,7 @@ end $$;
 -- 보급 상자 이용 가능 여부와 이유
 create or replace function public._supply_status(p_round_id uuid, p_player_id uuid)
 returns table (eligible boolean, reason text, remaining int)
-language plpgsql stable as $$
+language plpgsql stable set search_path = public, extensions as $$
 declare
   st public.player_round_states;
   v_room public.rooms;
@@ -344,3 +344,12 @@ begin
   end if;
   return next;
 end $$;
+
+-- 이 파일에서 추가한 정확한 함수 시그니처만 대상으로 한다.
+revoke execute on function
+  public._try_pair(uuid, uuid),
+  public._computer_match(uuid, uuid),
+  public._resolve_rps(uuid),
+  public._maintain(uuid, boolean),
+  public._supply_status(uuid, uuid)
+from public, anon, authenticated;

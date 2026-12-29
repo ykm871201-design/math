@@ -4,7 +4,7 @@
 -- =============================================================================
 
 create or replace function public._dev_room(p_room_id uuid) returns public.rooms
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare r public.rooms;
 begin
   r := public._teacher_room(p_room_id);
@@ -212,17 +212,20 @@ end $$;
 -- =============================================================================
 -- 실행 권한: 내부 함수(_로 시작)는 아무도 직접 호출할 수 없고, API 함수만 로그인 사용자에게 허용
 -- =============================================================================
-do $$
-declare f record;
-begin
-  for f in
-    select p.oid::regprocedure as sig, p.proname
-      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname = 'public'
-  loop
-    execute format('revoke execute on function %s from public, anon, authenticated', f.sig);
-    if f.proname not like '\_%' and f.proname not in ('cleanup_expired_rooms') then
-      execute format('grant execute on function %s to authenticated', f.sig);
-    end if;
-  end loop;
-end $$;
+
+-- 이 파일에서 추가한 정확한 함수 시그니처만 대상으로 한다.
+revoke execute on function
+  public._dev_room(uuid),
+  public.dev_add_bots(uuid, int),
+  public.dev_remove_bots(uuid),
+  public.dev_set_offline(uuid, uuid, boolean),
+  public.dev_bot_step(uuid, numeric),
+  public.check_card_integrity(uuid)
+from public, anon, authenticated;
+grant execute on function
+  public.dev_add_bots(uuid, int),
+  public.dev_remove_bots(uuid),
+  public.dev_set_offline(uuid, uuid, boolean),
+  public.dev_bot_step(uuid, numeric),
+  public.check_card_integrity(uuid)
+to authenticated;

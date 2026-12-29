@@ -37,7 +37,7 @@ update public.matches set exchange_unlocked = true
 -- 라운드 종료: 보호 표시 정리 추가
 -- ---------------------------------------------------------------------------
 create or replace function public._finish_round(p_round_id uuid, p_reason text) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_round public.game_rounds;
   m public.matches;
@@ -67,7 +67,7 @@ end $$;
 -- 매칭: 카드 조회에 round_id
 -- ---------------------------------------------------------------------------
 create or replace function public._try_pair(p_round_id uuid, p_player_id uuid) returns uuid
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_round public.game_rounds;
   v_room public.rooms;
@@ -117,7 +117,7 @@ end $$;
 -- 가위바위보 판정: 컴퓨터가 가져갈 카드도 이번 라운드에서만
 -- ---------------------------------------------------------------------------
 create or replace function public._resolve_rps(p_match_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   m public.matches;
   v_room public.rooms;
@@ -213,7 +213,7 @@ end $$;
 -- 늦게 들어온 학생: 방 설정이 아니라 '그 라운드'의 설정(measure·difficulty·step)을 따른다
 -- ---------------------------------------------------------------------------
 create or replace function public._late_join(p_round_id uuid, p_player_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 declare
   v_settings jsonb;
   q record;
@@ -263,7 +263,7 @@ end $$;
 -- 학생 RPC 공통: 방 잠금을 먼저 잡은 뒤 학생·방을 읽는다 (퇴장·라운드 전환과 엇갈리지 않도록)
 -- ---------------------------------------------------------------------------
 create or replace function public._playing(p_room_id uuid, out p public.players, out g public.game_rounds, out st public.player_round_states, out r public.rooms)
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 begin
   perform public._lock_room(p_room_id);
   p := public._my_player(p_room_id);
@@ -1158,7 +1158,7 @@ end $$;
 
 -- 교사 보조 RPC 공통: 그 방의 학생인지 확인
 create or replace function public._room_player(p_room_id uuid, p_player_id uuid) returns void
-language plpgsql as $$
+language plpgsql set search_path = public, extensions as $$
 begin
   if p_player_id is null or not exists (select 1 from public.players where id = p_player_id and room_id = p_room_id) then
     perform public._err('PLAYER_NOT_FOUND');
@@ -1539,23 +1539,7 @@ begin
   return jsonb_build_object('ok', true, 'actions', v_actions);
 end $$;
 
--- ---------------------------------------------------------------------------
--- 실행 권한·search_path 다시 정리 (새 함수 포함)
--- ---------------------------------------------------------------------------
-do $$
-declare f record;
-begin
-  for f in
-    select p.oid::regprocedure as sig, p.proname, p.proconfig
-      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname = 'public' and p.prokind = 'f'
-  loop
-    execute format('revoke execute on function %s from public, anon, authenticated', f.sig);
-    if f.proname not like '\_%' and f.proname not in ('cleanup_expired_rooms') then
-      execute format('grant execute on function %s to authenticated', f.sig);
-    end if;
-    if not exists (select 1 from unnest(coalesce(f.proconfig, '{}'::text[])) c where c like 'search_path=%') then
-      execute format('alter function %s set search_path = public, extensions', f.sig);
-    end if;
-  end loop;
-end $$;
+-- 이 파일에서 추가한 정확한 함수 시그니처만 대상으로 한다.
+revoke execute on function
+  public._room_player(uuid, uuid)
+from public, anon, authenticated;
